@@ -27,8 +27,6 @@ class SolutionGeneratorAgent:
         """
         Initialize the Solution Generator Agent
         
-        Args:
-            api_key: Optional Groq API key (uses Config if not provided)
         """
         Config.validate()
         
@@ -60,7 +58,6 @@ class SolutionGeneratorAgent:
                 - title: Problem title
                 - code: Complete solution code
                 - explanation: Brief explanation of the solution approach
-                - complexity: Time/space complexity analysis
         """
         self._log("\n" + "=" * 70)
         self._log(f"💻 GENERATING SOLUTION FOR PROBLEM {problem['problem_number']}")
@@ -326,12 +323,7 @@ class SolutionGeneratorAgent:
                     "problem_number": problem["problem_number"],
                     "title": problem["title"],
                     "code": longest_code.strip(),
-                    "explanation": "Solution extracted from LLM response.",
-                    "complexity": {
-                        "time": "O(n)",
-                        "space": "O(1)",
-                        "notes": "Complexity not analyzed"
-                    }
+                    "explanation": "Solution extracted from LLM response."
                 }
         
         return None
@@ -348,33 +340,12 @@ class SolutionGeneratorAgent:
             "problem_number": problem["problem_number"],
             "title": problem["title"],
             "code": solution.get("code", self._create_fallback_code(problem)),
-            "explanation": solution.get("explanation", "Reference solution for the problem."),
-            "complexity": solution.get("complexity", {
-                "time": "O(n)",
-                "space": "O(1)",
-                "notes": "Complexity analysis not provided"
-            })
+            "explanation": solution.get("explanation", "Reference solution for the problem.")
         }
         
         # Validate code is not empty
         if not validated["code"].strip():
             validated["code"] = self._create_fallback_code(problem)
-        
-        # Ensure complexity has required fields
-        if not isinstance(validated["complexity"], dict):
-            validated["complexity"] = {
-                "time": "O(n)",
-                "space": "O(1)",
-                "notes": "Complexity analysis not provided"
-            }
-        
-        complexity = validated["complexity"]
-        if "time" not in complexity:
-            complexity["time"] = "O(n)"
-        if "space" not in complexity:
-            complexity["space"] = "O(1)"
-        if "notes" not in complexity:
-            complexity["notes"] = ""
         
         return validated
     
@@ -385,12 +356,7 @@ class SolutionGeneratorAgent:
             "problem_number": problem["problem_number"],
             "title": problem["title"],
             "code": self._create_fallback_code(problem),
-            "explanation": "This is a placeholder solution. Please implement the correct logic.",
-            "complexity": {
-                "time": "O(n)",
-                "space": "O(1)",
-                "notes": "Complexity not analyzed"
-            }
+            "explanation": "This is a placeholder solution. Please implement the correct logic."
         }
     
     def _create_fallback_code(self, problem: Dict[str, Any]) -> str:
@@ -435,15 +401,6 @@ class SolutionGeneratorAgent:
         print("CODE:")
         print("-" * 70)
         print(solution['code'])
-        
-        print("\n" + "-" * 70)
-        print("COMPLEXITY:")
-        print("-" * 70)
-        complexity = solution['complexity']
-        print(f"Time Complexity: {complexity['time']}")
-        print(f"Space Complexity: {complexity['space']}")
-        if complexity.get('notes'):
-            print(f"Notes: {complexity['notes']}")
         
         print("\n" + "=" * 70)
     

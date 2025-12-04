@@ -338,89 +338,170 @@ Keep it concise, encouraging, and professional. Return ONLY the markdown text.""
         
         return header
     
-    def _create_problem_description(self, problem: Dict[str, Any]) -> str:
-        """Create problem description from markdown (clean version)"""
+#     def _create_problem_description(self, problem: Dict[str, Any]) -> str:
+#         """Create problem description from markdown (clean version)"""
         
-        markdown = problem.get("markdown", "")
+#         markdown = problem.get("markdown", "")
         
-        # Extract just the description part (remove title, examples section, etc.)
-        lines = markdown.split('\n')
-        description_lines = []
+#         # Extract just the description part (remove title, examples section, etc.)
+#         lines = markdown.split('\n')
+#         description_lines = []
         
-        in_description = False
-        for line in lines:
-            # Skip title lines
-            if line.startswith('# ') or line.startswith('## Problem'):
-                continue
+#         in_description = False
+#         for line in lines:
+#             # Skip title lines
+#             if line.startswith('# ') or line.startswith('## Problem'):
+#                 continue
             
-            # Start collecting after "## Requirements" or main description
-            if line.startswith('## Requirements') or line.startswith('## Description'):
-                in_description = True
-                continue
+#             # Start collecting after "## Requirements" or main description
+#             if line.startswith('## Requirements') or line.startswith('## Description'):
+#                 in_description = True
+#                 continue
             
-            # Stop at Examples section
-            if line.startswith('## Examples') or line.startswith('### Example'):
-                break
+#             # Stop at Examples section
+#             if line.startswith('## Examples') or line.startswith('### Example'):
+#                 break
             
-            # Stop at Hints section
-            if line.startswith('## Hints'):
-                break
+#             # Stop at Hints section
+#             if line.startswith('## Hints'):
+#                 break
             
-            # Collect description lines
-            if in_description or (not line.startswith('#') and line.strip()):
-                description_lines.append(line)
+#             # Collect description lines
+#             if in_description or (not line.startswith('#') and line.strip()):
+#                 description_lines.append(line)
         
-        # If no description found, use first paragraph
-        if not description_lines:
-            for line in lines:
-                if line.strip() and not line.startswith('#'):
-                    description_lines.append(line)
-                elif description_lines and line.startswith('#'):
-                    break
+#         # If no description found, use first paragraph
+#         if not description_lines:
+#             for line in lines:
+#                 if line.strip() and not line.startswith('#'):
+#                     description_lines.append(line)
+#                 elif description_lines and line.startswith('#'):
+#                     break
         
-        description = '\n'.join(description_lines).strip()
+#         description = '\n'.join(description_lines).strip()
         
-        # If still empty, create generic description
-        if not description:
-            title = problem.get("title", "Problem")
-            description = f"Complete the implementation for {title}."
+#         # If still empty, create generic description
+#         if not description:
+#             title = problem.get("title", "Problem")
+#             description = f"Complete the implementation for {title}."
         
-        return description
+#         return description
+    
+#     def _create_instructor_solution(
+#         self,
+#         problem: Dict[str, Any],
+#         solution: Dict[str, Any]
+#     ) -> str:
+#         """Create instructor solution with BEGIN/END SOLUTION markers"""
+        
+#         problem_num = problem.get("problem_number", 1)
+#         solution_code = solution.get("code", "")
+        
+#         # Extract just the function body (remove imports and docstring if present)
+#         code_lines = solution_code.split('\n')
+        
+#         # Find function definition
+#         func_start = -1
+#         for i, line in enumerate(code_lines):
+#             if line.strip().startswith('def '):
+#                 func_start = i
+#                 break
+        
+#         if func_start == -1:
+#             # No function found, use entire code
+#             clean_code = solution_code.strip()
+#         else:
+#             # Get function and its body
+#             clean_code = '\n'.join(code_lines[func_start:]).strip()
+        
+#         # Create task header comment
+#         task_header = f"### Ex-{problem_num}-Task-1\n\n"
+        
+#         # Create instructor version with markers
+#         instructor_code = f"""{task_header}### BEGIN SOLUTION
+# {clean_code}
+# ### END SOLUTION"""
+        
+        # return instructor_code
     
     def _create_instructor_solution(
-        self,
-        problem: Dict[str, Any],
-        solution: Dict[str, Any]
-    ) -> str:
+    self,
+    problem: Dict[str, Any],
+    solution: Dict[str, Any]
+) -> str:
         """Create instructor solution with BEGIN/END SOLUTION markers"""
         
         problem_num = problem.get("problem_number", 1)
         solution_code = solution.get("code", "")
         
-        # Extract just the function body (remove imports and docstring if present)
+        solution_code = solution_code.strip()
+        if solution_code.endswith('",'):
+            solution_code = solution_code[:-2].strip()
+        if solution_code.endswith('}"'):
+            solution_code = solution_code[:-2].strip()
+        if solution_code.endswith('"'):
+            solution_code = solution_code[:-1].strip()
+        if solution_code.endswith('}'):
+            solution_code = solution_code[:-1].strip()
+        
+        # Split into lines
         code_lines = solution_code.split('\n')
         
-        # Find function definition
-        func_start = -1
+        # Find the function definition
+        function_def = None
+        func_start_idx = -1
+        
         for i, line in enumerate(code_lines):
-            if line.strip().startswith('def '):
-                func_start = i
+            stripped = line.strip()
+            if stripped.startswith('def '):
+                function_def = line  # Keep original line with indentation
+                func_start_idx = i
                 break
         
-        if func_start == -1:
-            # No function found, use entire code
-            clean_code = solution_code.strip()
-        else:
-            # Get function and its body
-            clean_code = '\n'.join(code_lines[func_start:]).strip()
+        if function_def is None:
+            # No function found, use entire code as solution
+            clean_code = solution_code
+            return f"### Ex-{problem_num}-Task-1\n\n### BEGIN SOLUTION\n{clean_code}\n### END SOLUTION"
         
-        # Create task header comment
-        task_header = f"### Ex-{problem_num}-Task-1\n\n"
+        # Extract implementation lines (everything after function definition)
+        impl_lines = code_lines[func_start_idx + 1:]
         
-        # Create instructor version with markers
-        instructor_code = f"""{task_header}### BEGIN SOLUTION
-{clean_code}
-### END SOLUTION"""
+        # Filter out lines that have 'explanation' AND contain '}' or '"' or '", }'
+        filtered_impl_lines = []
+        for line in impl_lines:
+            line_lower = line.lower()
+            has_explanation = 'explanation' in line_lower
+            has_problem_chars = any(char in line for char in ['}', '"', '",', '", }'])
+            
+            if not (has_explanation and has_problem_chars):
+                filtered_impl_lines.append(line)
+        
+        # Clean up implementation - remove leading/trailing empty lines
+        while filtered_impl_lines and not filtered_impl_lines[0].strip():
+            filtered_impl_lines.pop(0)
+        while filtered_impl_lines and not filtered_impl_lines[-1].strip():
+            filtered_impl_lines.pop(-1)
+        
+        # Get proper indentation from function definition
+        func_indent = len(function_def) - len(function_def.lstrip())
+        indent_str = " " * func_indent
+        
+        # Ensure all implementation lines have proper indentation relative to function
+        normalized_impl_lines = []
+        for line in filtered_impl_lines:
+            if line.strip():  # Non-empty line
+                current_indent = len(line) - len(line.lstrip())
+                if current_indent < func_indent:
+                    # Add missing indentation
+                    line = indent_str + line.lstrip()
+            normalized_impl_lines.append(line)
+        
+        implementation = '\n'.join(normalized_impl_lines).rstrip()
+        
+        # Format final code with proper indentation
+        task_header = f"### Ex-{problem_num}-Task-1"
+        
+        instructor_code = f"{task_header}\n\n{function_def}\n{indent_str}### BEGIN SOLUTION\n{implementation}\n{indent_str}### END SOLUTION"
         
         return instructor_code
     

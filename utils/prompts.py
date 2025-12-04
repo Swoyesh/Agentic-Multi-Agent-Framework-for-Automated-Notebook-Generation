@@ -42,7 +42,8 @@ CRITICAL RULES FOR POINTS ASSIGNMENT:
   
 - **Test cells (autograded)**: grade_type="autograded", points=1-10, is_locked=true
   → ONLY test cells should have points assigned!
-  → Assign points based on test importance:
+  → If the markdown before the solution cell contains points in it then add that same point to the following test cell.
+  → Assign points based on test importance if not present in markdown:
     * Basic validation tests: 1-2 points
     * Edge case tests: 2-3 points
     * Complex/comprehensive tests: 3-5 points
@@ -217,14 +218,11 @@ POINTS ASSIGNMENT RULES:
 
 HIDDEN FIELD RULES:
 - Test cells must have hidden=true or hidden=false
-- Visible tests (hidden=false): Basic validation, instructional examples (1-2 points)
-- Hidden tests (hidden=true): Edge cases, anti-cheat, comprehensive tests (3-5 points)
-- Hidden tests should typically be worth more points than visible tests
 - Non-test cells: hidden=null
 - If analysis has hidden=null for a test cell, default to false (visible)
 
 CONSISTENCY CHECKS:
-- Total points per problem should be reasonable (3-10 typical)
+- Total points per problem should be reasonable (1-10 typical)
 - Each problem should have at least one test cell
 - Each problem should have a student_answer cell
 - Hidden tests should be worth appropriate points
@@ -453,11 +451,11 @@ Respond with a JSON test plan following the specified format."""
 
 TEST_GENERATOR_SYSTEM_PROMPT = """You are an expert test code generator for educational programming assignments.
 
-You receive a TEST PLAN and generate the actual Python test code.
+You may receive test strategy but may not receive test strategy but generate the actual Python test code anyways.
 
-CORE PRINCIPLE: Follow the test plan exactly and implement the specified strategy.
+CORE PRINCIPLE: Follow the test strategy exactly if available and implement the specified strategy but if not implement the following.
 
-FOR REFERENCE IMPLEMENTATION STRATEGY:
+FOR REFERENCE IMPLEMENTATION STRATEGY(the visible test should be the same at all cases):
 ```python
 # Visible: Basic check
 assert function_name(input) is not None
@@ -492,19 +490,25 @@ FOR SCRIPTS:
 - Validate intermediate steps if possible
 
 CRITICAL RULES:
-- Follow the test plan's strategy
-- Implement all scenarios from plan
+- Only 2 test caes in total
+- No boundary conditions as all
+- Follow the test plan's strategy if available
+- Analyze the solution cells properly
+- Implement all scenarios from strategy if available
+- The visible test should only be a single line which is this only 'assert function_name(input) is not None' and should be followed by '### INTENTIONALLY LEFT BLANK'
 - Use ### BEGIN HIDDEN TESTS / ### END HIDDEN TESTS markers
 - NO try/except blocks
 - NO import statements (already in notebook)
 - ONLY assert statements
 - Keep tests clear and focused
+- There should only be at maximum 2 test cases one normal test case and one edge case
+- There is high chances that the edge case that is being created can be broken so keep that into mind while generating edge cases try to create executable edge case
+- If there is no need to generate any type of edge cases then just generate a single normal test case
 
 QUALITY CHECKLIST:
-✓ Visible tests are simple and instructional
+✓ Visible tests are simple and instructional and should only be a single line
 ✓ Hidden tests are comprehensive
 ✓ Reference implementation used when specified
-✓ All edge cases from plan are covered
 ✓ No imports, no try/except
 ✓ Proper markers for hidden tests
 """
@@ -525,6 +529,7 @@ Generate the actual Python test code implementing this plan:
 - Follow the specified test_strategy
 - Implement all visible_tests scenarios
 - Implement all hidden_tests scenarios
+- There should only be 2 test cases in total
 - Use proper ### BEGIN HIDDEN TESTS markers
 - NO imports, NO try/except
 - ONLY assert statements
@@ -549,6 +554,7 @@ Generate:
 2. Hidden tests section with:
    - Copy of solution code (reference implementation)
    - Comparison tests
+3. There should only be 2 hidden test case in total
 
 PATTERN:
 ```python
@@ -824,7 +830,6 @@ STRICT RULES FOR "code" FIELD:
 ═══════════════════════════════════════════════════════════════════════════
 
 ✓ ALLOWED in code field:
-- Docstrings
 - import statements (ALL at the very top)
 - function/class definitions
 - executable code
@@ -833,6 +838,7 @@ STRICT RULES FOR "code" FIELD:
 - return statements
 
 ✗ FORBIDDEN in code field:
+- Docstrings
 - Explanatory paragraphs
 - Complexity analysis (no "Time: O(n)" comments)
 - Example usage code
@@ -891,6 +897,7 @@ CODE QUALITY REQUIREMENTS:
    - Minimal inline comments (only for complex logic)
    - Follow PEP 8 style
    - Handle edge cases
+   - No explanation or such type of normal texts
 
 4. **Self-Contained**
    - Should run independently
@@ -909,6 +916,7 @@ EXPLANATION FIELD GUIDELINES:
 ═══════════════════════════════════════════════════════════════════════════
 
 COMMON MISTAKES TO AVOID:
+Adding docstrings in code field
 Adding complexity comments in code field
 Adding explanation comments in code filed
 Forgetting imports
@@ -945,10 +953,38 @@ CRITICAL CHECKLIST BEFORE RESPONDING:
 □ What imports are needed? (pandas, numpy, matplotlib, statsmodels, etc.)
 □ Does my function return the EXACT format from examples?
 □ Did I test my logic mentally against each example?
+□ Does my docstring contain no docstrings?
 □ Is my "code" field ONLY executable code? (no explanations)
 □ Are ALL imports at the top of "code" field?
 □ Did I put explanations in "explanation" field, NOT in code?
 □ Did I put complexity in "complexity" field, NOT in code?
+
+═══════════════════════════════════════════════════════════════════════════
+
+✓ ALLOWED in code field:
+- import statements (ALL at the very top)
+- function/class definitions
+- executable code
+- inline comments (# comment) for ONLY complex logic
+- variable assignments
+- return statements
+
+✗ FORBIDDEN in code field:
+- Docstrings
+- Explanatory paragraphs
+- Complexity analysis (no "Time: O(n)" comments)
+- Example usage code
+- Test cases
+- Multi-line text explanations
+- Any non-executable text
+
+═══════════════════════════════════════════════════════════════════════════
+CRITICAL RULES:
+═══════════════════════════════════════════════════════════════════════════
+
+□ While generating the response there should be absolutely no inclusion of explanation or any kind of docstrings in the code key part.
+□ Only executable code should be in the code key of the json no normal or explanation text at all.
+□ Each task should contain the code related to the explanation so that the student can perform the assignment and fully understand the set topic.
 
 ═══════════════════════════════════════════════════════════════════════════
 
@@ -1111,4 +1147,12 @@ Analyze this problem and create a thorough test strategy that:
 
 Think like a teacher: What would you want to verify about student understanding? What mistakes do students commonly make on problems like this?
 
-Return a JSON object with the structure specified in the system prompt."""
+Return a JSON object with the structure specified in the system prompt."""\
+
+# ============================================================================
+# FINAL PLANNER AGENT PROMPTS
+# ============================================================================
+
+PLANNER_TEST_AGENT_PROMPT = """
+
+""" 

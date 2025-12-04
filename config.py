@@ -12,8 +12,8 @@ class Config:
     # --- LLM Config (Groq for Metadata) ---
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
     GROQ_MODEL_NAME = "llama-3.3-70b-versatile"  # For metadata generation
-    MAX_TOKENS = 4000
-    TEMPERATURE = 0.2
+    MAX_TOKENS = 2500
+    TEMPERATURE = 0.1
 
     # --- LLM Config (OpenAI for Test Generation) ---
     OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")

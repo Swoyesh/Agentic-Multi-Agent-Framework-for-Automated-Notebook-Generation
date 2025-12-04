@@ -18,7 +18,6 @@ class ClassificationResult:
     reasoning: List[str] 
     metrics: Dict[str, Any] 
 
-
 class NotebookClassifier:
     """
     Classifies notebooks as 'learning' or 'semi_ready' using rule-based logic
