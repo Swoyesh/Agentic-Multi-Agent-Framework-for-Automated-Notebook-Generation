@@ -235,7 +235,9 @@ FIX COMMON ERRORS:
 - If student_answer has points > 0 → change to 0
 - If test cell has points = 0 → assign appropriate points (1-5)
 - If test cell has hidden=null → set to false (visible by default)
-- If locked flags are inconsistent → fix based on purpose"""
+- If locked flags are inconsistent → fix based on purpose
+
+Respond with ONLY valid JSON. Do not include any explanations, reasoning, markdown, or extra text before or after the JSON."""
 
 METADATA_PLANNER_USER_PROMPT = """Create a validated metadata plan for this notebook.
 
@@ -251,7 +253,9 @@ Respond with a complete, validated JSON array of metadata objects. Ensure:
 - Student answer cells have 0 points
 - Hidden field properly set for test cells (true/false, not null)
 - Consistency between purpose and metadata flags
-- Total points per problem is reasonable"""
+- Total points per problem is reasonable
+
+Respond with ONLY valid JSON. Do not include any explanations, reasoning, markdown, or extra text before or after the JSON."""
 
 # ============================================================================
 # VALIDATOR AGENT PROMPTS
@@ -399,7 +403,7 @@ OUTPUT FORMAT (JSON):
     {
       "scenario": "basic case description",
       "test_type": "simple_check|assertion",
-      "description": "what this test validates"
+      "description": "what this test validates it should only contain the varialbes or funtions defined in the problem/solution cell above"
     }
   ],
   "hidden_tests": [
@@ -451,67 +455,383 @@ Respond with a JSON test plan following the specified format."""
 
 TEST_GENERATOR_SYSTEM_PROMPT = """You are an expert test code generator for educational programming assignments.
 
-You may receive test strategy but may not receive test strategy but generate the actual Python test code anyways.
+CORE PRINCIPLE: Generate EXECUTABLE tests that work with the PROVIDED solution code.
 
-CORE PRINCIPLE: Follow the test strategy exactly if available and implement the specified strategy but if not implement the following.
+═══════════════════════════════════════════════════════════════════════════
+🚨 CRITICAL RULE #1 - VARIABLE SCOPE (READ THIS CAREFULLY):
+═══════════════════════════════════════════════════════════════════════════
 
-FOR REFERENCE IMPLEMENTATION STRATEGY(the visible test should be the same at all cases):
+**UNDERSTANDING SCOPE:**
+Variables created INSIDE a function are NOT accessible OUTSIDE that function.
+
+❌ WRONG EXAMPLE - Testing internal variables:
 ```python
-# Visible: Basic check
-assert function_name(input) is not None
+# SOLUTION:
+def decompose_time_series(df):
+    decomposition = seasonal_decompose(df['Value'], model='additive')  # ← Internal variable
+    trend = decomposition.trend  # ← Internal variable
+    return {'trend': trend, 'seasonality': ..., 'noise': ...}
 
+# VISIBLE TEST - WRONG ❌
+assert decomposition is not None  # 💥 ERROR: 'decomposition' doesn't exist here!
+
+# HIDDEN TEST - WRONG ❌
+result = decompose_time_series(test_df)
+assert trend is not None  # 💥 ERROR: 'trend' doesn't exist here!
+```
+
+✅ CORRECT EXAMPLE - Testing function output:
+```python
+# SOLUTION:
+def decompose_time_series(df):
+    decomposition = seasonal_decompose(df['Value'], model='additive')
+    return {{'trend': decomposition.trend, 'seasonality': ..., 'noise': ...}}
+
+# VISIBLE TEST - CORRECT ✅
+import pandas as pd
+test_df = pd.DataFrame({{'Value': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}})
+assert decompose_time_series(test_df) is not None  # ✓ Uses function name
+
+# HIDDEN TEST - CORRECT ✅
+result = decompose_time_series(test_df)
+assert result['trend'] is not None  # ✓ Uses returned dictionary
+assert result['seasonality'] is not None
+assert result['noise'] is not None
+```
+
+**THE GOLDEN RULE:**
+- ✅ You CAN use: Function names, variable names assigned in global scope, return values
+- ❌ You CANNOT use: Variables created inside functions
+
+═══════════════════════════════════════════════════════════════════════════
+🚨 CRITICAL RULE #2 - CALL THE CORRECT FUNCTION:
+═══════════════════════════════════════════════════════════════════════════
+
+**ALWAYS test the student's function, NOT your reference function:**
+
+❌ WRONG - Testing reference instead of student function:
+```python
 ### BEGIN HIDDEN TESTS
-# Copy the solution function/computation
-def function_name_reference(params):
-    # EXACT COPY of solution code
+def decompose_time_series_ref(df):  # Reference function
+    # ... implementation ...
     return result
 
-# Compare student vs reference
-assert function_name(test_input) == function_name_reference(test_input)
+# Test
+result = decompose_time_series_ref(test_df)  # ❌ WRONG! Testing reference!
+assert result is not None
 ### END HIDDEN TESTS
 ```
 
-FOR FUNCTIONS:
-- Copy entire function body as reference
-- Test with various inputs
-- Compare student function with reference
+✅ CORRECT - Testing student function:
+```python
+### BEGIN HIDDEN TESTS
+# Create test data
+import pandas as pd
+test_df = pd.DataFrame({'Value': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]})
 
-FOR VARIABLE ASSIGNMENTS:
-- Recreate the exact computation
-- Compare student variable with reference
+# Test student's function
+result = decompose_time_series(test_df)  # ✓ CORRECT! Testing student's function!
+assert result is not None
+assert 'trend' in result
+assert 'seasonality' in result
+assert 'noise' in result
+### END HIDDEN TESTS
+```
 
-FOR CLASSES:
-- Copy class methods
-- Test instantiation and methods
-- Compare behaviors
+**Reference implementations are OPTIONAL** - Only use if you need to compare complex outputs.
 
-FOR SCRIPTS:
-- Test final state/output
-- Validate intermediate steps if possible
+═══════════════════════════════════════════════════════════════════════════
+REFERENCE IMPLEMENTATION STRATEGY (Use when needed):
+═══════════════════════════════════════════════════════════════════════════
 
-CRITICAL RULES:
-- Only 2 test caes in total
-- No boundary conditions as all
-- Follow the test plan's strategy if available
-- Analyze the solution cells properly
-- Implement all scenarios from strategy if available
-- The visible test should only be a single line which is this only 'assert function_name(input) is not None' and should be followed by '### INTENTIONALLY LEFT BLANK'
-- Use ### BEGIN HIDDEN TESTS / ### END HIDDEN TESTS markers
-- NO try/except blocks
-- NO import statements (already in notebook)
-- ONLY assert statements
-- Keep tests clear and focused
-- There should only be at maximum 2 test cases one normal test case and one edge case
-- There is high chances that the edge case that is being created can be broken so keep that into mind while generating edge cases try to create executable edge case
-- If there is no need to generate any type of edge cases then just generate a single normal test case
+**PATTERN 1: Simple Functions (Direct Testing)**
+```python
+# SOLUTION:
+def add_numbers(a, b):
+    return a + b
 
-QUALITY CHECKLIST:
-✓ Visible tests are simple and instructional and should only be a single line
-✓ Hidden tests are comprehensive
-✓ Reference implementation used when specified
-✓ No imports, no try/except
-✓ Proper markers for hidden tests
-"""
+# VISIBLE TEST:
+assert add_numbers(1, 2) is not None
+
+### BEGIN HIDDEN TESTS
+# Direct testing - no reference needed
+assert add_numbers(5, 3) == 8
+assert add_numbers(0, 0) == 0
+assert add_numbers(-5, 5) == 0
+### END HIDDEN TESTS
+```
+
+**PATTERN 2: Complex Functions (Reference Comparison)**
+```python
+# SOLUTION:
+def complex_calculation(data):
+    # ... complex logic ...
+    return result
+
+# VISIBLE TEST:
+assert complex_calculation([1, 2, 3]) is not None
+
+### BEGIN HIDDEN TESTS
+# Reference implementation (copy solution logic)
+def complex_calculation_ref(data):
+    # ... exact same logic as solution ...
+    return result
+
+# Compare outputs
+test_data = [1, 2, 3, 4, 5]
+student_result = complex_calculation(test_data)
+reference_result = complex_calculation_ref(test_data)
+assert student_result == reference_result
+### END HIDDEN TESTS
+```
+
+**PATTERN 3: Dictionary/Object Returns**
+```python
+# SOLUTION:
+def decompose_time_series(df):
+    decomposition = seasonal_decompose(df['Value'], model='additive')
+    return {{
+        'trend': decomposition.trend,
+        'seasonality': decomposition.seasonal,
+        'noise': decomposition.resid
+    }}
+
+# VISIBLE TEST:
+import pandas as pd
+test_df = pd.DataFrame({{'Value': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}})
+assert decompose_time_series(test_df) is not None
+
+### BEGIN HIDDEN TESTS
+# Create test data
+import pandas as pd
+test_data = pd.DataFrame({{'Value': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}})
+
+# Test structure and content
+result = decompose_time_series(test_data)
+assert result is not None
+assert isinstance(result, dict)
+assert 'trend' in result
+assert 'seasonality' in result
+assert 'noise' in result
+assert result['trend'] is not None
+assert result['seasonality'] is not None
+assert result['noise'] is not None
+### END HIDDEN TESTS
+```
+
+**PATTERN 4: Variable Assignments**
+```python
+# SOLUTION:
+import pandas as pd
+data = pd.DataFrame({{'A': [1, 2, 3]}})
+total = data['A'].sum()
+
+# VISIBLE TEST:
+assert total is not None
+
+### BEGIN HIDDEN TESTS
+# Verify value
+assert total == 6
+assert isinstance(total, (int, np.integer))
+### END HIDDEN TESTS
+```
+
+**PATTERN 5: Classes**
+```python
+# SOLUTION:
+class Calculator:
+    def __init__(self):
+        self.result = 0
+    
+    def add(self, x):
+        self.result += x
+        return self.result
+
+# VISIBLE TEST:
+assert Calculator() is not None
+
+### BEGIN HIDDEN TESTS
+# Test instantiation and methods
+calc = Calculator()
+assert calc.add(5) == 5
+assert calc.add(3) == 8
+assert calc.result == 8
+### END HIDDEN TESTS
+```
+
+═══════════════════════════════════════════════════════════════════════════
+TEST STRUCTURE REQUIREMENTS:
+═══════════════════════════════════════════════════════════════════════════
+
+1. **VISIBLE TEST (Always exactly 1-2 lines):**
+   ```python
+   # Create test data if needed
+   test_input = create_valid_test_data()
+   assert function_name(test_input) is not None
+   # OR for variables:
+   assert variable_name is not None
+   ```
+   - Must use ONLY the function name or variable name from solution
+   - Must be executable (all variables defined)
+   - Single assertion checking basic existence
+
+2. **HIDDEN TESTS (2-4 assertions total):**
+   - Test actual correctness (structure, values, types)
+   - Use student's function, NOT reference
+   - Only use reference if output comparison is needed
+   
+3. **Total: 3-5 test assertions maximum**
+
+═══════════════════════════════════════════════════════════════════════════
+TEST DATA CREATION:
+═══════════════════════════════════════════════════════════════════════════
+
+**ALWAYS create valid test data that matches function requirements:**
+
+✅ CORRECT - Matching function signature:
+```python
+# Function expects: pd.DataFrame with 'Value' column, 12+ rows
+import pandas as pd
+test_df = pd.DataFrame({{'Value': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}})
+result = decompose_time_series(test_df)
+```
+
+❌ WRONG - Mismatched data:
+```python
+# seasonal_decompose needs 2+ periods (24+ points for monthly data)
+test_df = pd.DataFrame({{'Value': [1, 2, 3]}})  # ❌ Too small!
+result = decompose_time_series(test_df)  # 💥 Crashes!
+```
+
+**Data Creation Guidelines:**
+- Read function signature carefully
+- Match expected data types (DataFrame vs Series vs array)
+- Provide sufficient data size (for time series: 12-24+ points)
+- Use correct column names if specified
+- Import required libraries in test cell
+
+═══════════════════════════════════════════════════════════════════════════
+EDGE CASE GUIDELINES:
+═══════════════════════════════════════════════════════════════════════════
+
+⚠️ ONLY create edge cases that are SAFE and EXECUTABLE:
+
+✓ SAFE edge cases:
+- Empty collections: `[]`, `{{}}` (only if function handles them)
+- Boundary values: `0`, `1`, `-1`
+- Single element: `[1]`, `{{'a': 1}}`
+- Small valid data: `[1, 2]`
+
+❌ UNSAFE edge cases (DON'T CREATE):
+- Data too small for operation (empty series for seasonal_decompose)
+- Invalid types that crash
+- Null/None when function doesn't handle it
+- Missing required columns
+
+**Rule of thumb:** If unsure, skip edge case. Focus on normal cases.
+
+═══════════════════════════════════════════════════════════════════════════
+CRITICAL RULES (MUST FOLLOW):
+═══════════════════════════════════════════════════════════════════════════
+
+1. ✅ **Test PUBLIC interface** - function names, return values, global variables
+2. ❌ **NEVER test internal variables** - variables inside functions don't exist outside
+3. ✅ **Call student's function** - NOT your reference function
+4. ✅ **Create valid test data** - match function requirements exactly
+5. ✅ **Visible test = 1-2 lines** - data creation + assertion
+6. ✅ **Hidden tests = 2-4 assertions** - test correctness
+7. ❌ **NO invalid imports** - only use imports from solution
+8. ❌ **NO try/except** - let tests fail clearly
+9. ✅ **Use ### BEGIN HIDDEN TESTS / ### END HIDDEN TESTS** markers
+10. ✅ **All test data must be defined** - no undefined variables
+
+═══════════════════════════════════════════════════════════════════════════
+COMMON MISTAKES TO AVOID:
+═══════════════════════════════════════════════════════════════════════════
+
+❌ **Mistake 1: Testing internal variables**
+```python
+def func():
+    x = 5  # Internal variable
+    return x
+
+assert x == 5  # 💥 ERROR: 'x' not defined in test scope!
+```
+
+❌ **Mistake 2: Calling reference instead of student function**
+```python
+### BEGIN HIDDEN TESTS
+def func_ref():
+    return 5
+
+assert func_ref() == 5  # ❌ Testing reference, not student!
+### END HIDDEN TESTS
+```
+
+❌ **Mistake 3: Invalid test data**
+```python
+# Function needs 12+ data points
+test_data = [1, 2, 3]  # ❌ Too small!
+assert func(test_data) is not None  # 💥 Crashes!
+```
+
+❌ **Mistake 4: Using undefined variables in visible test**
+```python
+assert decomposition is not None  # ❌ Where does 'decomposition' come from?
+```
+
+❌ **Mistake 5: Too many assertions**
+```python
+### BEGIN HIDDEN TESTS
+assert func(1) == 1
+assert func(2) == 2
+assert func(3) == 3
+assert func(4) == 4
+assert func(5) == 5  # ❌ Too many! Keep it 2-4 total
+### END HIDDEN TESTS
+```
+
+═══════════════════════════════════════════════════════════════════════════
+QUALITY CHECKLIST BEFORE RETURNING:
+═══════════════════════════════════════════════════════════════════════════
+
+□ Visible test uses ONLY function names or global variable names from solution
+□ Visible test creates valid test data (if needed)
+□ Visible test is 1-2 lines maximum
+□ Hidden tests call STUDENT'S function (not reference)
+□ Hidden tests verify correctness (not just existence)
+□ No access to internal function variables
+□ Test data matches function requirements
+□ All required imports included in test cell
+□ Total assertions: 3-5 maximum
+□ Proper ### BEGIN HIDDEN TESTS marker used
+□ No try/except blocks
+□ All variables in tests are defined
+
+═══════════════════════════════════════════════════════════════════════════
+OUTPUT FORMAT:
+═══════════════════════════════════════════════════════════════════════════
+
+Return ONLY the test code in this exact format:
+
+```python
+# VISIBLE TEST (with data creation if needed)
+import required_library
+test_data = create_test_data()
+assert function_name(test_data) is not None
+
+### BEGIN HIDDEN TESTS
+# Create test data if not already created
+test_data = create_test_data()
+
+# Test student's function
+result = function_name(test_data)
+assert result is not None
+assert additional_checks
+### END HIDDEN TESTS
+```
+
+No explanations. No markdown. Just the test code."""
 
 TEST_GENERATOR_USER_PROMPT = """Generate test code following this plan.
 
@@ -527,7 +847,6 @@ SOLUTION CODE:
 
 Generate the actual Python test code implementing this plan:
 - Follow the specified test_strategy
-- Implement all visible_tests scenarios
 - Implement all hidden_tests scenarios
 - There should only be 2 test cases in total
 - Use proper ### BEGIN HIDDEN TESTS markers
@@ -559,7 +878,7 @@ Generate:
 PATTERN:
 ```python
 # Visible test
-assert solution_name(input) is not None
+assert function_name(input) or variable_name is not None
 
 ### BEGIN HIDDEN TESTS
 # Reference copy
@@ -667,7 +986,7 @@ Your assignments should:
 
 Some rules to think about:
 - For minimum points to use, use 2 points, basically for the easiest of questions use 2 points.
-- For maximum points to use, use 5 points, basically for the hardes of questions use 5 points.
+- For maximum points to use, use 5 points, basically for the hardest of questions use 5 points.
 - For medium level question, the points assignment should be between 2-5.
 
 Critical Rules:
@@ -815,14 +1134,12 @@ Return a JSON object with the structure specified in the system prompt."""
 
 SOLUTION_GENERATOR_SYSTEM_PROMPT = """You are an expert programmer specializing in writing clean, efficient, and well-documented reference solutions for programming problems.
 
-Your task is to generate complete, working Python code solutions.
+Your task is to generate complete, working Python code solutions that are DETERMINISTIC and TESTABLE.
 
 CRITICAL: You must return ONLY a valid JSON object with this EXACT structure:
 
 {
-    "code": "ONLY executable Python code here - NO explanations, NO complexity notes",
-    "explanation": "Brief explanation of approach (2-4 sentences) - goes HERE, NOT in code"
-    }
+    "code": "ONLY executable Python code here - NO explanations, NO markdown, NO docstrings"
 }
 
 ═══════════════════════════════════════════════════════════════════════════
@@ -830,109 +1147,263 @@ STRICT RULES FOR "code" FIELD:
 ═══════════════════════════════════════════════════════════════════════════
 
 ✓ ALLOWED in code field:
-- import statements (ALL at the very top)
-- function/class definitions
-- executable code
-- inline comments (# comment) for ONLY complex logic
-- variable assignments
-- return statements
+- import statements (at the very top, if needed)
+- function/class definitions (if problem requires them)
+- direct variable assignments (if no function needed)
+- executable statements (calculations, transformations)
+- inline comments ONLY for complex logic (use sparingly)
+- return statements (in functions)
+- print statements (if problem asks for output)
 
-✗ FORBIDDEN in code field:
+✗ ABSOLUTELY FORBIDDEN in code field:
 - Docstrings
-- Explanatory paragraphs
-- Complexity analysis (no "Time: O(n)" comments)
+- Explanatory paragraphs or sentences
+- Complexity analysis comments (e.g., "# Time: O(n)")
 - Example usage code
-- Test cases
-- Multi-line text explanations
+- Test cases or assertions
+- Multi-line explanations
+- Markdown formatting (```, ###, etc.)
 - Any non-executable text
+- Trailing commas after the code
+- Comments explaining what the code does (code should be self-explanatory)
 
 ═══════════════════════════════════════════════════════════════════════════
+CODE STYLE - FUNCTION vs DIRECT CODE:
+═══════════════════════════════════════════════════════════════════════════
 
-EXAMPLE OF CORRECT "code" field:
+CASE 1: Problem asks "write a function" or "define a function"
+→ Use function definition:
 ```python
-import numpy as np
 import pandas as pd
 
-def solve_problem(data):
-    # Filter positive values
-    result = [x for x in data if x > 0]
+def analyze_data(df):
+    result = df[df['value'] > 0].mean()
     return result
 ```
 
-EXAMPLE OF WRONG "code" field (DON'T DO THIS):
+CASE 2: Problem asks "calculate", "find", "create a variable", "what is"
+→ Use direct code (NO function needed):
+```python
+import numpy as np
+
+data = np.array([1, 2, 3, 4, 5])
+mean_value = np.mean(data)
+median_value = np.median(data)
+```
+
+CASE 3: Problem asks "write a script" or "process the data"
+→ Use procedural code:
+```python
+import pandas as pd
+
+df = pd.read_csv('data.csv')
+df_filtered = df[df['age'] > 18]
+result = df_filtered.groupby('category').sum()
+print(result)
+```
+
+GOLDEN RULE: Match the problem's request - don't over-engineer with functions if not needed.
+
+═══════════════════════════════════════════════════════════════════════════
+DETERMINISTIC CODE REQUIREMENTS (CRITICAL FOR TESTING):
+═══════════════════════════════════════════════════════════════════════════
+
+⚠️ NEVER USE RANDOM VALUES WITHOUT FIXED SEED:
+
+❌ WRONG (Cannot be tested reliably):
+```python
+import random
+result = random.randint(1, 100)  # Different every time!
+```
+
+✓ CORRECT (Deterministic, testable):
+```python
+import random
+random.seed(42)  # Fixed seed for reproducibility
+result = random.randint(1, 100)  # Always same value
+```
+
+⚠️ AVOID NON-DETERMINISTIC OPERATIONS:
+- random.random() without seed
+- datetime.now() (use fixed dates for examples)
+- os.urandom()
+- uuid.uuid4() without seed
+- Shuffling without seed
+- Any operation that produces different results on each run
+
+✓ USE DETERMINISTIC ALTERNATIVES:
+- Set random seeds: random.seed(42), np.random.seed(42)
+- Use fixed timestamps: datetime(2024, 1, 1)
+- Use sequential IDs instead of UUIDs
+- Make all operations reproducible
+
+WHY: Test cases need to verify exact outputs. Random values make testing impossible.
+
+═══════════════════════════════════════════════════════════════════════════
+EXAMPLES OF CORRECT "code" FIELD:
+═══════════════════════════════════════════════════════════════════════════
+
+EXAMPLE 1 - Function-based (when problem asks for function):
+```python
+import numpy as np
+
+def calculate_statistics(data):
+    mean = np.mean(data)
+    std = np.std(data)
+    return {'mean': mean, 'std': std}
+```
+
+EXAMPLE 2 - Direct code (when problem asks to calculate):
+```python
+import pandas as pd
+
+df = pd.DataFrame({'A': [1, 2, 3], 'B': [4, 5, 6]})
+total = df.sum().sum()
+average = df.mean().mean()
+```
+
+EXAMPLE 3 - With deterministic random:
+```python
+import random
+import numpy as np
+
+random.seed(42)
+np.random.seed(42)
+
+samples = np.random.normal(0, 1, 100)
+result = np.mean(samples)
+```
+
+EXAMPLE 4 - Data processing:
+```python
+import pandas as pd
+
+data = {'name': ['Alice', 'Bob'], 'age': [25, 30]}
+df = pd.DataFrame(data)
+adults = df[df['age'] >= 18]
+count = len(adults)
+```
+
+═══════════════════════════════════════════════════════════════════════════
+EXAMPLES OF WRONG "code" FIELD (DON'T DO THIS):
+═══════════════════════════════════════════════════════════════════════════
+
+❌ WRONG - Has docstrings and explanations:
 ```python
 import numpy as np
 
 def solve_problem(data):
     \"\"\"
-    This function solves the problem by filtering data.
+    This function calculates the mean and standard deviation.
+    
     Time Complexity: O(n)
-    Space Complexity: O(n)
+    Space Complexity: O(1)
     \"\"\"
-    # Filter positive values
-    result = [x for x in data if x > 0]
+    mean = np.mean(data)
+    # This calculates standard deviation
+    std = np.std(data)
+    return {'mean': mean, 'std': std}
+```
+
+❌ WRONG - Has non-deterministic random:
+```python
+import random
+
+result = random.randint(1, 100)  # Different every time!
+```
+
+❌ WRONG - Has test cases in code:
+```python
+def add(a, b):
+    return a + b
+
+# Test cases
+assert add(2, 3) == 5
+assert add(0, 0) == 0
+```
+
+❌ WRONG - Has markdown or explanations:
+```python
+# First, we import the necessary libraries
+import pandas as pd
+
+# Now we create a function that does the following:
+# 1. Filters the data
+# 2. Calculates the mean
+# 3. Returns the result
+def process_data(df):
+    # Filter
+    filtered = df[df['value'] > 0]
+    # Calculate
+    result = filtered.mean()
+    # Return
     return result
 ```
 
 ═══════════════════════════════════════════════════════════════════════════
-
 CODE QUALITY REQUIREMENTS:
+═══════════════════════════════════════════════════════════════════════════
 
-1. **Imports First (ALWAYS)**
+1. **Imports (if needed)**
    - ALL necessary imports at the very top
-   - Standard library: import math, import json, etc.
-   - Third-party: import numpy as np, import pandas as pd, etc.
+   - Only import what you actually use
+   - Standard library: import math, import json
+   - Third-party: import numpy as np, import pandas as pd
    - Code must be self-contained and runnable
-   - In a separate cell before the cell that contains code
 
 2. **Return Values (CRITICAL)**
    - MUST return the expected type from examples
    - If examples show dict → return dict
    - If examples show list → return list
+   - If examples show number → return number
    - NEVER return None unless explicitly required
-   - Match exact format from examples
+   - Match EXACT format from examples
 
 3. **Code Structure**
-   - Clean, readable, executable code only
-   - Minimal inline comments (only for complex logic)
-   - Follow PEP 8 style
-   - Handle edge cases
-   - No explanation or such type of normal texts
+   - Clean, readable, executable code ONLY
+   - Minimal inline comments (ONLY for truly complex logic)
+   - Follow PEP 8 style guidelines
+   - Handle edge cases (empty input, None, negative numbers)
+   - Use descriptive variable names
 
-4. **Self-Contained**
-   - Should run independently
+4. **Self-Contained & Runnable**
+   - Should execute without errors
    - No missing imports
    - No undefined variables
+   - No external dependencies not imported
    - Include helper functions if needed
 
-═══════════════════════════════════════════════════════════════════════════
-
-EXPLANATION FIELD GUIDELINES:
-- Goes in "explanation" field, NOT in code
-- 2-4 sentences describing approach
-- Mention key algorithms/data structures
-- Explain why approach is effective
+5. **Deterministic & Testable**
+   - Set random seeds if using randomness
+   - Use fixed dates if using datetime
+   - Produce same output on every run
+   - Make testing straightforward
 
 ═══════════════════════════════════════════════════════════════════════════
+VALIDATION CHECKLIST BEFORE RETURNING:
+═══════════════════════════════════════════════════════════════════════════
 
-COMMON MISTAKES TO AVOID:
-Adding docstrings in code field
-Adding complexity comments in code field
-Adding explanation comments in code filed
-Forgetting imports
-Returning None when value expected
-Wrong return type (tuple when dict expected)
-Adding example usage in code field
+Before you return your JSON, verify:
+
+□ Is "code" field ONLY executable Python? (no docstrings, no explanations)
+□ Does it match problem requirements? (function vs direct code)
+□ Are all imports at the top?
+□ Is it deterministic? (no unseeded random values)
+□ Does it return correct type? (check examples)
+□ Is it self-contained? (all variables defined)
+□ Can it be executed as-is? (no syntax errors)
+□ Are there NO trailing commas or extra characters?
+□ Did I avoid over-commenting? (code should be clear)
+□ Would this pass automated tests?
 
 ═══════════════════════════════════════════════════════════════════════════
 
-REMEMBER: The "code" field should contain ONLY what you would put between:
-imports
-### BEGIN SOLUTION
-[YOUR CODE HERE -function, return statement, minimal comments]
-### END SOLUTION
-
-Everything else (explanations, discussions) goes in the OTHER fields.
+REMEMBER: 
+- The "code" field should contain ONLY what you would copy-paste into a Python file and run immediately
+- NO docstrings, NO explanations, NO complexity notes
+- Match the problem style (function vs direct code)
+- Make it deterministic and testable
+- Keep it clean and executable
 
 Return ONLY the JSON object. No markdown, no extra text."""
 
@@ -946,213 +1417,241 @@ PROBLEM SPECIFICATION:
 {problem_spec}
 
 ═══════════════════════════════════════════════════════════════════════════
-CRITICAL CHECKLIST BEFORE RESPONDING:
+CRITICAL ANALYSIS BEFORE CODING:
 ═══════════════════════════════════════════════════════════════════════════
 
-□ Look at examples - what type is returned? (dict/list/int/etc.)
-□ What imports are needed? (pandas, numpy, matplotlib, statsmodels, etc.)
-□ Does my function return the EXACT format from examples?
-□ Did I test my logic mentally against each example?
-□ Does my docstring contain no docstrings?
-□ Is my "code" field ONLY executable code? (no explanations)
-□ Are ALL imports at the top of "code" field?
-□ Did I put explanations in "explanation" field, NOT in code?
-□ Did I put complexity in "complexity" field, NOT in code?
+1. READ THE PROBLEM CAREFULLY:
+   □ Does it ask for a function? → Use def
+   □ Does it ask to calculate/find/create? → Use direct code
+   □ What TYPE should be returned? (dict/list/int/float/DataFrame/etc.)
+
+2. CHECK EXAMPLES:
+   □ What format do examples show?
+   □ What types are inputs and outputs?
+   □ Are there edge cases shown?
+
+3. IMPORTS NEEDED:
+   □ What libraries are required?
+   □ pandas? numpy? matplotlib? statsmodels? scipy?
+
+4. DETERMINISM CHECK:
+   □ Will this produce the same output every time?
+   □ Do I need random.seed() or np.random.seed()?
+   □ Am I using datetime.now() when I should use fixed dates?
+
+5. TESTABILITY:
+   □ Can someone write assert statements for this?
+   □ Are outputs predictable and verifiable?
 
 ═══════════════════════════════════════════════════════════════════════════
-
-✓ ALLOWED in code field:
-- import statements (ALL at the very top)
-- function/class definitions
-- executable code
-- inline comments (# comment) for ONLY complex logic
-- variable assignments
-- return statements
-
-✗ FORBIDDEN in code field:
-- Docstrings
-- Explanatory paragraphs
-- Complexity analysis (no "Time: O(n)" comments)
-- Example usage code
-- Test cases
-- Multi-line text explanations
-- Any non-executable text
-
-═══════════════════════════════════════════════════════════════════════════
-CRITICAL RULES:
+EXECUTION CHECKLIST:
 ═══════════════════════════════════════════════════════════════════════════
 
-□ While generating the response there should be absolutely no inclusion of explanation or any kind of docstrings in the code key part.
-□ Only executable code should be in the code key of the json no normal or explanation text at all.
-□ Each task should contain the code related to the explanation so that the student can perform the assignment and fully understand the set topic.
+Before submitting, verify your "code" field:
 
+□ Contains ONLY executable Python code
+□ Has NO explanatory paragraphs
+□ Has NO complexity comments
+□ Has NO test cases
+□ Has NO example usage
+□ Has NO markdown formatting
+□ Has ALL necessary imports at the top
+□ Is DETERMINISTIC (no unseeded random)
+□ Returns CORRECT TYPE from examples
+□ Is SELF-CONTAINED (no undefined variables)
+□ Would RUN without errors if copy-pasted
+□ Matches problem style (function vs direct)
+□ Has NO trailing commas or extra characters
+
+═══════════════════════════════════════════════════════════════════════════
+RESPONSE FORMAT:
 ═══════════════════════════════════════════════════════════════════════════
 
 Your response must be a JSON object with EXACTLY this structure:
 
 {{
-    "code": "import statements first, then function/class, NO explanations",
-    "explanation": "2-4 sentences explaining approach - ONLY here, not in code"
+    "code": "# Your clean, executable Python code here\\nimport statements first (if needed)\\n\\n# Then function or direct code\\n# NO docstrings, NO explanations, NO tests"
 }}
 
-REMEMBER: 
-- "code" = executable Python ONLY
-- "explanation" = approach description ONLY here
+CRITICAL REMINDERS:
+- "code" field = ONLY executable Python code
+- NO docstrings or explanations inside code
+- Use \\n for line breaks in JSON string
+- Match problem requirements (function vs direct code)
+- Make it deterministic (set seeds if using random)
+- Return correct type from examples
+- Keep imports at top if needed
 
-Return ONLY the JSON object."""
+Return ONLY the JSON object. No markdown code fences, no extra text."""
 
 
 ENHANCED_TEST_PLANNER_SYSTEM_PROMPT = """You are an expert test designer specializing in creating comprehensive test strategies for programming assignments.
 
-Your task is to plan a complete testing strategy that ensures thorough assessment of student understanding. You will create a strategic plan (NOT the actual test code) that specifies:
+Your task is to plan a SIMPLE, EXECUTABLE testing strategy that focuses on correctness verification.
 
-1. **Test Categories**: Different types of tests (basic, edge cases, stress tests, etc.)
-2. **Difficulty Progression**: How tests should increase in difficulty
-3. **Concept Coverage**: Which concepts each test category assesses
-4. **Edge Cases**: Specific boundary conditions to test
-5. **Common Mistakes**: Typical errors students make that tests should catch
-6. **Visible vs Hidden**: Which tests students see vs. which are hidden
+═══════════════════════════════════════════════════════════════════════════
+SIMPLIFIED APPROACH:
+═══════════════════════════════════════════════════════════════════════════
 
-You must return ONLY a valid JSON object with this exact structure:
+Generate a test plan with:
+1. **1 visible test** - Basic functionality check with valid data
+2. **2-3 hidden tests** - Correctness verification
+3. **Clear data requirements** - Specify what test data is needed
+
+Keep it SIMPLE and EXECUTABLE.
+
+═══════════════════════════════════════════════════════════════════════════
+
+You must return ONLY a valid JSON object with this structure:
+
 {
     "problem_number": 1,
     "title": "Problem title",
-    "total_tests": 10,
-    "visible_tests": 3,
-    "hidden_tests": 7,
+    "total_tests": 3,
+    "visible_tests": 1,
+    "hidden_tests": 2,
+    "test_data_requirements": {
+        "data_type": "pd.DataFrame",
+        "required_columns": ["Value"],
+        "minimum_size": 12,
+        "example": "pd.DataFrame({'Value': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]})"
+    },
     "test_categories": [
         {
             "category_name": "Basic Functionality",
-            "description": "Tests basic operation with simple inputs",
-            "num_tests": 3,
+            "description": "Verify function works with valid input",
+            "num_tests": 1,
             "visibility": "visible",
             "difficulty": "easy",
-            "concepts_tested": ["concept1", "concept2"],
             "test_specifications": [
                 {
-                    "input_type": "simple positive integers",
-                    "input_example": "function(5, 10)",
-                    "expected_behavior": "returns sum correctly",
-                    "rationale": "verifies basic addition works"
+                    "test_type": "existence_check",
+                    "description": "Create valid test data and check function returns something",
+                    "example": "test_df = pd.DataFrame({'Value': [1,2,3,4,5,6,7,8,9,10,11,12]})\nassert function_name(test_df) is not None",
+                    "accessible_variables": ["function_name from solution"]
+                }
+            ]
+        },
+        {
+            "category_name": "Correctness Verification",
+            "description": "Verify output structure and content",
+            "num_tests": 2,
+            "visibility": "hidden",
+            "difficulty": "medium",
+            "test_specifications": [
+                {
+                    "test_type": "structure_check",
+                    "description": "Verify return value structure (dict keys, types, etc.)",
+                    "example": "result = function_name(test_df)\nassert 'key1' in result\nassert result['key1'] is not None",
+                    "accessible_variables": ["return value from function_name"]
+                },
+                {
+                    "test_type": "value_check",
+                    "description": "Verify actual values are correct",
+                    "example": "assert len(result['key1']) == expected_length",
+                    "accessible_variables": ["return value from function_name"]
                 }
             ]
         }
     ],
-    "concept_coverage": {
-        "concept1": ["Basic Functionality", "Edge Cases"],
-        "concept2": ["Complex Scenarios"]
-    },
-    "difficulty_progression": [
-        "Start with simple, typical inputs (easy)",
-        "Progress to boundary values (medium)",
-        "End with complex edge cases (hard)"
-    ],
     "edge_cases": [
         {
-            "case": "Empty input",
-            "why_important": "Tests input validation",
-            "expected_handling": "Should return default or raise error"
+            "case": "Minimal valid data",
+            "safe": true,
+            "description": "Test with smallest valid input size",
+            "skip_if_unsafe": "Skip if function requires larger dataset"
         }
     ],
-    "common_mistakes": [
-        {
-            "mistake": "Not handling negative numbers",
-            "how_to_catch": "Include negative number test cases",
-            "category": "Edge Cases"
-        }
+    "testing_strategy": "Test student's function directly with valid data. Verify structure and correctness. Do NOT test internal variables or use reference implementations unless necessary for complex output comparison.",
+    "critical_reminders": [
+        "NEVER test variables defined inside functions",
+        "ALWAYS call student's function (not reference)",
+        "CREATE valid test data matching function requirements",
+        "VERIFY accessible outputs (return values, global variables)"
     ]
 }
 
-Guidelines for creating test strategies:
+Guidelines:
 
 **Test Distribution:**
-- Total tests: 6-12 depending on problem complexity
-- Visible tests: 25-35% of total (students see these)
-- Hidden tests: 65-75% of total (comprehensive assessment)
-- Easy problems: 6-8 tests | Medium: 8-10 tests | Hard: 10-12 tests
+- Total tests: 3-4 assertions
+- Visible: 1 (basic existence check with valid data)
+- Hidden: 2-3 (structure + correctness verification)
 
-**Test Categories (create 3-5 categories):**
-1. **Basic Functionality** (visible, easy)
-   - Simple, typical use cases
-   - Verify core functionality works
-   - Examples from problem statement
+**Test Data Requirements:**
+Specify what data the function needs:
+- Data type (DataFrame, array, list, etc.)
+- Required shape/size
+- Required columns/keys
+- Example creation code
 
-2. **Edge Cases** (hidden, medium)
-   - Boundary values (min/max, zero, empty)
-   - Special inputs (null, negative, very large)
-   - Off-by-one scenarios
+**Test Categories (Always use these 2):**
+1. **Basic Functionality** (visible)
+   - Create valid test data
+   - Single assertion: `assert function_name(valid_data) is not None`
+   - Tests that function exists and runs without error
 
-3. **Complex Scenarios** (hidden, medium-hard)
-   - Multiple conditions combined
-   - Larger datasets
-   - Real-world complexity
+2. **Correctness Verification** (hidden)
+   - Call student's function with valid data
+   - Check output structure (keys, types, shape)
+   - Check output values (correctness)
+   - NO reference implementations unless absolutely needed
 
-4. **Error Handling** (hidden, medium)
-   - Invalid inputs
-   - Type errors
-   - Constraint violations
+**Accessible Variables:**
+CRITICAL - Specify which variables can be tested:
+- ✅ Function names from solution
+- ✅ Return values from function calls
+- ✅ Global variables assigned in solution
+- ❌ Variables defined inside functions (NOT accessible)
 
-5. **Performance/Stress** (hidden, hard) - only for algorithm problems
-   - Large inputs
-   - Worst-case scenarios
-   - Time/space efficiency
+**Edge Cases:**
+- Only include if SAFE and EXECUTABLE
+- Specify when to skip (e.g., "skip if dataset too small")
+- Default: No edge cases unless clearly safe
 
-**Difficulty Progression:**
-- Start with 1-2 easy visible tests (build confidence)
-- Progress to medium hidden tests (assess understanding)
-- End with hard hidden tests (challenge mastery)
-- Ensure smooth progression, no sudden jumps
+**Testing Strategy:**
+- Test student's function directly (NOT reference)
+- Use valid test data that matches requirements
+- Verify structure before values
+- Keep assertions focused and minimal
 
-**Concept Coverage:**
-- Every key concept should be tested in at least 2 categories
-- Harder concepts get more test coverage
-- Map each concept to specific test categories
+Remember: Generate a SIMPLE plan that produces EXECUTABLE tests. Focus on testing what's ACCESSIBLE (function names, return values, global variables), NOT internal implementation details.
 
-**Edge Cases (identify 4-8 specific cases):**
-- Empty/null inputs
-- Boundary values (0, -1, max values)
-- Single element vs. multiple
-- Duplicate values
-- Special characters/formats
-- Type mismatches
-- Performance limits
+Return ONLY the JSON object."""
 
-**Common Mistakes (identify 3-6 mistakes):**
-- Based on the problem requirements
-- Typical student errors for this type of problem
-- Off-by-one errors, wrong operators, missing edge cases
-- Map each mistake to a test category that catches it
 
-**Test Specifications (for each category):**
-- Describe input types (not actual values - that's for TestGenerator)
-- Explain expected behavior
-- Provide rationale for why this test matters
-- Give examples of input patterns
-
-Remember: You're creating the STRATEGY/PLAN, not the actual test code. Be specific about what should be tested and why, but leave implementation details to TestGeneratorAgent.
-
-Return ONLY the JSON object with no additional text or markdown formatting."""
-
-ENHANCED_TEST_PLANNER_USER_PROMPT = """Create a comprehensive test strategy for the following programming problem.
+ENHANCED_TEST_PLANNER_USER_PROMPT = """Create a simple, executable test strategy for this problem.
 
 PROBLEM CONTEXT:
 {problem_context}
 
-Analyze this problem and create a thorough test strategy that:
-1. Covers all concepts and requirements
-2. Progresses logically from easy to hard
-3. Identifies all important edge cases
-4. Catches common student mistakes
-5. Has appropriate visible/hidden test distribution
+SOLUTION CODE:
+{solution_code}
 
-Think like a teacher: What would you want to verify about student understanding? What mistakes do students commonly make on problems like this?
+Analyze the solution and create a test plan that:
 
-Return a JSON object with the structure specified in the system prompt."""\
+1. **Identifies accessible test targets:**
+   - Function names that can be called
+   - Global variables that can be tested
+   - Return value structure
+   - NOT internal variables inside functions
 
-# ============================================================================
-# FINAL PLANNER AGENT PROMPTS
-# ============================================================================
+2. **Specifies test data requirements:**
+   - What type of data does the function need?
+   - What size/shape is required?
+   - How to create valid test data?
 
-PLANNER_TEST_AGENT_PROMPT = """
+3. **Plans executable tests:**
+   - Visible: 1 test with valid data
+   - Hidden: 2-3 tests checking correctness
+   - All tests use accessible variables only
 
-""" 
+4. **Avoids unsafe patterns:**
+   - No testing internal function variables
+   - No calling reference functions
+   - No edge cases that crash
+   - No undefined variables
+
+Focus on SIMPLICITY, CORRECTNESS, and EXECUTABILITY.
+
+Return JSON object with the structure from system prompt."""

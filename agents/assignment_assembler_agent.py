@@ -158,7 +158,7 @@ class AssignmentAssemblerAgent:
         
         # Title cell
         title = metadata.get("title", "Programming Assignment")
-        title_cell = nbformat.v4.new_markdown_cell(f"# {title}\n")
+        title_cell = nbformat.v4.new_markdown_cell(f"## {title}\n")
         cells.append(title_cell)
         
         # Intro cell
@@ -338,54 +338,54 @@ Keep it concise, encouraging, and professional. Return ONLY the markdown text.""
         
         return header
     
-#     def _create_problem_description(self, problem: Dict[str, Any]) -> str:
-#         """Create problem description from markdown (clean version)"""
+    def _create_problem_description(self, problem: Dict[str, Any]) -> str:
+        """Create problem description from markdown (clean version)"""
         
-#         markdown = problem.get("markdown", "")
+        markdown = problem.get("markdown", "")
         
-#         # Extract just the description part (remove title, examples section, etc.)
-#         lines = markdown.split('\n')
-#         description_lines = []
+        # Extract just the description part (remove title, examples section, etc.)
+        lines = markdown.split('\n')
+        description_lines = []
         
-#         in_description = False
-#         for line in lines:
-#             # Skip title lines
-#             if line.startswith('# ') or line.startswith('## Problem'):
-#                 continue
+        in_description = False
+        for line in lines:
+            # Skip title lines
+            if line.startswith('# ') or line.startswith('## Problem'):
+                continue
             
-#             # Start collecting after "## Requirements" or main description
-#             if line.startswith('## Requirements') or line.startswith('## Description'):
-#                 in_description = True
-#                 continue
+            # Start collecting after "## Requirements" or main description
+            if line.startswith('## Requirements') or line.startswith('## Description'):
+                in_description = True
+                continue
             
-#             # Stop at Examples section
-#             if line.startswith('## Examples') or line.startswith('### Example'):
-#                 break
+            # Stop at Examples section
+            if line.startswith('## Examples') or line.startswith('### Example'):
+                break
             
-#             # Stop at Hints section
-#             if line.startswith('## Hints'):
-#                 break
+            # Stop at Hints section
+            if line.startswith('## Hints'):
+                break
             
-#             # Collect description lines
-#             if in_description or (not line.startswith('#') and line.strip()):
-#                 description_lines.append(line)
+            # Collect description lines
+            if in_description or (not line.startswith('#') and line.strip()):
+                description_lines.append(line)
         
-#         # If no description found, use first paragraph
-#         if not description_lines:
-#             for line in lines:
-#                 if line.strip() and not line.startswith('#'):
-#                     description_lines.append(line)
-#                 elif description_lines and line.startswith('#'):
-#                     break
+        # If no description found, use first paragraph
+        if not description_lines:
+            for line in lines:
+                if line.strip() and not line.startswith('#'):
+                    description_lines.append(line)
+                elif description_lines and line.startswith('#'):
+                    break
         
-#         description = '\n'.join(description_lines).strip()
+        description = '\n'.join(description_lines).strip()
         
-#         # If still empty, create generic description
-#         if not description:
-#             title = problem.get("title", "Problem")
-#             description = f"Complete the implementation for {title}."
+        # If still empty, create generic description
+        if not description:
+            title = problem.get("title", "Problem")
+            description = f"Complete the implementation for {title}."
         
-#         return description
+        return description
     
 #     def _create_instructor_solution(
 #         self,
@@ -441,8 +441,6 @@ Keep it concise, encouraging, and professional. Return ONLY the markdown text.""
             solution_code = solution_code[:-2].strip()
         if solution_code.endswith('"'):
             solution_code = solution_code[:-1].strip()
-        if solution_code.endswith('}'):
-            solution_code = solution_code[:-1].strip()
         
         # Split into lines
         code_lines = solution_code.split('\n')
@@ -459,7 +457,6 @@ Keep it concise, encouraging, and professional. Return ONLY the markdown text.""
                 break
         
         if function_def is None:
-            # No function found, use entire code as solution
             clean_code = solution_code
             return f"### Ex-{problem_num}-Task-1\n\n### BEGIN SOLUTION\n{clean_code}\n### END SOLUTION"
         
@@ -471,7 +468,7 @@ Keep it concise, encouraging, and professional. Return ONLY the markdown text.""
         for line in impl_lines:
             line_lower = line.lower()
             has_explanation = 'explanation' in line_lower
-            has_problem_chars = any(char in line for char in ['}', '"', '",', '", }'])
+            has_problem_chars = any(char in line for char in ['"', '",', '", }'])
             
             if not (has_explanation and has_problem_chars):
                 filtered_impl_lines.append(line)

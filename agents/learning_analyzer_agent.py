@@ -1,5 +1,5 @@
 """
-Learning Analyzer Agent - Improved Version
+Learning Analyzer Agent 
 Analyzes educational notebooks to extract topics, concepts, learning objectives, and difficulty level.
 """
 

@@ -7,6 +7,7 @@ import re
 from typing import Dict, Any, List, Optional, Tuple
 from dataclasses import dataclass
 from groq import Groq
+import traceback
 
 from config import Config
 from utils.prompts import (
@@ -81,7 +82,7 @@ class TestGeneratorAgent:
         self, 
         notebook_data: Dict[str, Any], 
         analysis_results: List[Dict[str, Any]],
-        test_strategy: Optional[Dict[str, Any]] = None  # NEW: Optional enhanced strategy
+        test_strategy: Optional[Dict[str, Any]] = None  
     ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         """
         Generate test cases for notebook
@@ -94,6 +95,7 @@ class TestGeneratorAgent:
         Returns:
             (updated_notebook, test_analysis)
         """
+        print(analysis_results)
         self._log("\n🧪 Starting test generation...")
         if test_strategy:
             self._log("   → Using enhanced test strategy (learning notebook mode)")
@@ -105,7 +107,7 @@ class TestGeneratorAgent:
             cells, 
             analysis_results,
             notebook_data.get("metadata", {}),
-            test_strategy  # NEW: Pass strategy
+            test_strategy  
         )
         
         updated_notebook = notebook_data.copy()
@@ -193,7 +195,7 @@ class TestGeneratorAgent:
                     context, 
                     analysis,
                     solution_type,
-                    cell_strategy  # NEW: Pass cell-specific strategy
+                    cell_strategy  
                 )
                 
                 updated_cells.append(cell)
@@ -365,62 +367,89 @@ class TestGeneratorAgent:
             return None
     
     def _build_enhanced_prompt(
-        self,
-        solution_code: str,
-        context: str,
-        solution_type: str,
-        test_strategy: Dict[str, Any]
-    ) -> str:
-        """Build prompt with enhanced test strategy (for learning notebooks)"""
+    self,
+    solution_code: str,
+    context: str,
+    solution_type: str,
+    test_strategy: Dict[str, Any]
+) -> str:
+        """Build prompt with test strategy - emphasizes accessible variables."""
         
         context_section = f"""PROBLEM CONTEXT:
-{context[:800]}
-
-""" if context else ""
+    {context[:600]}
+    """ if context else ""
         
-        # Extract strategy information
-        learning_objectives = test_strategy.get("learning_objectives", [])
-        key_concepts = test_strategy.get("key_concepts", [])
-        common_mistakes = test_strategy.get("common_mistakes", [])
-        test_categories = test_strategy.get("test_categories", {})
-        difficulty_progression = test_strategy.get("difficulty_progression", [])
+        # Extract from strategy
+        testing_strategy = test_strategy.get("testing_strategy", "Test student function directly with valid data")
+        test_categories = test_strategy.get("test_categories", [])
+        test_data_reqs = test_strategy.get("test_data_requirements", {})
+        critical_reminders = test_strategy.get("critical_reminders", [])
         
-        # Build enhanced prompt
-        prompt = f"""{context_section}SOLUTION CODE:
-```python
-{solution_code}
-```
-
-SOLUTION TYPE: {solution_type}
-
-LEARNING CONTEXT:
-Learning Objectives:
-{chr(10).join(f"  • {obj}" for obj in learning_objectives)}
-
-Key Concepts to Test:
-{chr(10).join(f"  • {concept}" for concept in key_concepts)}
-
-Common Mistakes to Catch:
-{chr(10).join(f"  • {mistake}" for mistake in common_mistakes)}
-
-TEST REQUIREMENTS:
-1. Generate {self.min_visible_tests}+ visible tests (students can see)
-2. Generate {self.min_hidden_tests}+ hidden tests (students cannot see)
-3. Tests should verify understanding of: {', '.join(key_concepts)}
-4. Tests should catch these mistakes: {', '.join(common_mistakes[:2])}
-5. Progressive difficulty: easy → medium → hard
-
-CRITICAL RULES:
-- NO import statements
-- NO try/except blocks  
-- Use assertions only
-- Include ### BEGIN HIDDEN TESTS marker
-- First {self.min_visible_tests} test(s) before marker (visible)
-- Remaining tests after marker (hidden)
-
-Generate test code now:"""
+        # Build test data section
+        data_section = ""
+        if test_data_reqs:
+            data_example = test_data_reqs.get("example", "")
+            data_section = f"""
+    TEST DATA REQUIREMENTS:
+    - Type: {test_data_reqs.get('data_type', 'Not specified')}
+    - Minimum size: {test_data_reqs.get('minimum_size', 'Not specified')}
+    - Example: {data_example}
+    """
+        
+        # Build accessible variables section
+        accessible_vars = []
+        for cat in test_categories:
+            for spec in cat.get('test_specifications', []):
+                vars_list = spec.get('accessible_variables', [])
+                accessible_vars.extend(vars_list)
+        
+        accessible_section = ""
+        if accessible_vars:
+            accessible_section = f"""
+    ACCESSIBLE VARIABLES (What you CAN test):
+    {chr(10).join(f"✅ {var}" for var in set(accessible_vars))}
+    
+    INACCESSIBLE (What you CANNOT test):
+    ❌ Variables defined inside functions
+    ❌ Reference implementation functions
+    """
+        
+        # Build reminders section
+        reminders_section = ""
+        if critical_reminders:
+            reminders_section = f"""
+    🚨 CRITICAL REMINDERS:
+    {chr(10).join(f"{i+1}. {reminder}" for i, reminder in enumerate(critical_reminders))}
+    """
+        
+        prompt = f"""{context_section}
+    SOLUTION CODE:
+    ```python
+    {solution_code}
+    ```
+    
+    SOLUTION TYPE: {solution_type}
+    
+    TESTING STRATEGY:
+    {testing_strategy}
+    {data_section}
+    {accessible_section}
+    TEST PLAN:
+    {chr(10).join(f"• {cat['category_name']} ({cat['visibility']}): {cat['description']}" for cat in test_categories)}
+    {reminders_section}
+    
+    EXECUTION CHECKLIST:
+    □ Visible test uses ONLY function name or global variable from solution
+    □ Visible test creates valid test data if needed
+    □ Hidden tests call STUDENT'S function (not reference)
+    □ No testing of internal function variables
+    □ All test data matches requirements
+    □ Total assertions: 3-5 maximum
+    
+    Generate test code following the patterns from system prompt."""
         
         return prompt
+    
     
     def _build_direct_prompt(
         self,
@@ -428,42 +457,120 @@ Generate test code now:"""
         context: str,
         solution_type: str
     ) -> str:
-        """Build direct prompt (for semi-ready notebooks)"""
+        """Build direct prompt without strategy - emphasizes correct patterns."""
         
         context_section = f"""PROBLEM CONTEXT:
-{context[:800]}
-
-""" if context else ""
+    {context[:600]}
+    """ if context else ""
         
-        prompt = f"""{context_section}SOLUTION CODE:
-```python
-{solution_code}
-```
-
-SOLUTION TYPE: {solution_type}
-
-Generate comprehensive test cases for this solution.
-
-REQUIREMENTS:
-- Generate {self.min_visible_tests}+ visible tests (basic cases)
-- Generate {self.min_hidden_tests}+ hidden tests (edge cases, advanced)
-- Test normal inputs, edge cases, and boundary conditions
-- No imports, no try/except
-- Use assertions only
-
-FORMAT:
-```python
-# Visible test(s)
-assert solution(input1) == expected1
-
-### BEGIN HIDDEN TESTS
-# Hidden tests
-assert solution(edge_case) == expected
-assert solution(boundary) == expected
-### END HIDDEN TESTS
-```
-
-Generate test code now:"""
+        # Use triple-quoted string without f-string to avoid escaping issues
+        pattern_examples = """
+    ═══════════════════════════════════════════════════════════════════════════
+    PATTERN TO FOLLOW:
+    ═══════════════════════════════════════════════════════════════════════════
+    
+    1. **VISIBLE TEST (1-2 lines):**
+       ```python
+       # Create valid test data if function needs it
+       test_data = create_valid_data()
+       assert function_name(test_data) is not None
+       ```
+       - Use ONLY function name from solution
+       - Create test data matching function requirements
+       - Single existence check
+    
+    2. **HIDDEN TESTS (2-3 assertions):**
+       ```python
+       ### BEGIN HIDDEN TESTS
+       # Test student's function (NOT reference)
+       result = function_name(test_data)
+       
+       # Check structure
+       assert result is not None
+       assert 'key' in result  # if dict
+       
+       # Check values
+       assert result['key'] is not None
+       ### END HIDDEN TESTS
+       ```
+       - Call STUDENT'S function
+       - Test return values
+       - Verify correctness
+    
+    ═══════════════════════════════════════════════════════════════════════════
+    🚨 CRITICAL MISTAKES TO AVOID:
+    ═══════════════════════════════════════════════════════════════════════════
+    
+    ❌ MISTAKE 1: Testing internal variables
+    ```python
+    def func():
+        x = 5  # Internal - NOT accessible
+        return x
+    
+    assert x == 5  # 💥 ERROR! x doesn't exist outside function
+    ```
+    
+    ✅ CORRECT:
+    ```python
+    assert func() == 5  # ✓ Test return value
+    ```
+    
+    ❌ MISTAKE 2: Calling reference function
+    ```python
+    ### BEGIN HIDDEN TESTS
+    def func_ref():
+        return 5
+    
+    assert func_ref() == 5  # ❌ Testing reference, not student!
+    ### END HIDDEN TESTS
+    ```
+    
+    ✅ CORRECT:
+    ```python
+    ### BEGIN HIDDEN TESTS
+    assert func() == 5  # ✓ Test student's function
+    ### END HIDDEN TESTS
+    ```
+    
+    ❌ MISTAKE 3: Invalid test data
+    ```python
+    # Function needs DataFrame with 12+ rows
+    import pandas as pd
+    test_df = pd.DataFrame({'Value': [1, 2, 3]})  # ❌ Too small!
+    ```
+    
+    ✅ CORRECT:
+    ```python
+    import pandas as pd
+    test_df = pd.DataFrame({'Value': list(range(1, 13))})  # ✓ Valid size
+    ```
+    
+    ═══════════════════════════════════════════════════════════════════════════
+    EXECUTION CHECKLIST:
+    ═══════════════════════════════════════════════════════════════════════════
+    
+    Before generating, verify:
+    □ I will test ONLY function names or global variables from solution
+    □ I will NOT test variables inside functions
+    □ I will call STUDENT'S function (not reference)
+    □ I will create VALID test data
+    □ I will include data creation code if needed
+    □ Total assertions: 3-5 maximum
+    """
+        
+        prompt = f"""{context_section}
+    SOLUTION CODE:
+    ```python
+    {solution_code}
+    ```
+    
+    SOLUTION TYPE: {solution_type}
+    
+    Generate test code using these MANDATORY patterns:
+    
+    {pattern_examples}
+    
+    Generate test code now following these patterns exactly."""
         
         return prompt
     
@@ -649,6 +756,68 @@ Generate test code now:"""
                 solution = re.sub(r"raise NotImplementedError\(\)\s*\n?", "", solution)
                 return solution.strip()
         return None
+    
+    # def run_tests_and_generate_report(solution_code: str, test_code: str) -> dict:
+    #     """
+    #     Executes generated tests against the solution and creates a report.
+        
+    #     Args:
+    #         solution_code (str): The solution code as string.
+    #         test_code (str): The generated test code as string.
+    
+    #     Returns:
+    #         dict: Test report containing pass/fail results for each assertion.
+    #     """
+    #     report = {
+    #         "total_tests": 0,
+    #         "passed": 0,
+    #         "failed": 0,
+    #         "failures": []
+    #     }
+    
+    #     # Combine solution + tests into a single exec context
+    #     exec_globals = {}
+    
+    #     try:
+    #         # Execute solution code first
+    #         exec(solution_code, exec_globals)
+    #     except Exception as e:
+    #         report["error"] = f"Solution code execution failed: {e}"
+    #         return report
+    
+    #     # Split visible and hidden tests
+    #     visible_tests, hidden_tests = test_code.split('### BEGIN HIDDEN TESTS')[0], ""
+    #     if '### END HIDDEN TESTS' in test_code:
+    #         hidden_tests = test_code.split('### BEGIN HIDDEN TESTS')[1].split('### END HIDDEN TESTS')[0]
+    #     else:
+    #         hidden_tests = test_code.split('### BEGIN HIDDEN TESTS')[1] if '### BEGIN HIDDEN TESTS' in test_code else ""
+    
+    #     all_tests = visible_tests + "\n" + hidden_tests
+    
+    #     # Split into individual assertions
+    #     test_lines = [line.strip() for line in all_tests.strip().split('\n') if line.strip().startswith('assert')]
+    #     report["total_tests"] = len(test_lines)
+    
+    #     for i, line in enumerate(test_lines, 1):
+    #         try:
+    #             exec(line, exec_globals)
+    #             report["passed"] += 1
+    #         except AssertionError:
+    #             report["failed"] += 1
+    #             report["failures"].append({
+    #                 "test_number": i,
+    #                 "line": line,
+    #                 "error": "Assertion failed"
+    #             })
+    #         except Exception as e:
+    #             report["failed"] += 1
+    #             report["failures"].append({
+    #                 "test_number": i,
+    #                 "line": line,
+    #                 "error": f"Execution error: {traceback.format_exc()}"
+    #             })
+    
+    #     return report
     
     def _get_problem_context(self, cells: List[Dict[str, Any]], solution_index: int) -> str:
         """Get problem context from markdown"""

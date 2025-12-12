@@ -31,6 +31,7 @@ class MetadataPlanner:
             List of metadata dicts ready for injection
         """
         # Ask LLM to produce a refined plan
+        print(analysis_results)
         try:
             llm_plan = self._ask_llm_for_plan(notebook_data, analysis_results)
             validated_plan = self._normalize_and_validate_plan(llm_plan, notebook_data, analysis_results)

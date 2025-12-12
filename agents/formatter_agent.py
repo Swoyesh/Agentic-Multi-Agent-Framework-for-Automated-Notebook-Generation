@@ -19,7 +19,6 @@ class FormattingRule:
     add_placeholders: bool = False
     add_test_markers: bool = False
     clean_code: bool = True
-    standardize_markdown: bool = False
 
 
 class FormatterAgent:
@@ -61,8 +60,7 @@ class FormatterAgent:
             ),
             "description": FormattingRule(
                 cell_type="markdown",
-                purpose="description",
-                standardize_markdown=True
+                purpose="description"
             ),
         }
         
@@ -96,7 +94,6 @@ class FormatterAgent:
             "placeholders_added": 0,
             "test_markers_added": 0,
             "code_cleaned": 0,
-            "markdown_standardized": 0,
             "skipped": 0
         }
         
@@ -157,8 +154,6 @@ class FormatterAgent:
         # Apply formatting based on rule
         if rule.cell_type == "code":
             source = self._format_code_cell(source, rule, metadata, stats)
-        elif rule.cell_type == "markdown":
-            source = self._format_markdown_cell(source, rule, stats)
         
         # Update cell source
         formatted_cell["source"] = source.split("\n") if isinstance(cell.get("source"), list) else source
@@ -190,20 +185,6 @@ class FormatterAgent:
         # 4. Add test markers
         if rule.add_test_markers:
             source = self._add_test_markers(source, stats)
-        
-        return source
-    
-    def _format_markdown_cell(
-        self,
-        source: str,
-        rule: FormattingRule,
-        stats: Dict[str, int]
-    ) -> str:
-        """Format markdown cell content"""
-        
-        if rule.standardize_markdown:
-            source = self._standardize_markdown(source)
-            stats["markdown_standardized"] += 1
         
         return source
     
@@ -455,28 +436,6 @@ class FormatterAgent:
         print("   ✓ Added test markers (split visible/hidden)")
         
         return formatted
-    
-    # ========================================================================
-    # MARKDOWN FORMATTING METHODS
-    # ========================================================================
-    
-    def _standardize_markdown(self, source: str) -> str:
-        """Standardize markdown formatting"""
-        
-        lines = source.split("\n")
-        formatted_lines = []
-        
-        for line in lines:
-            # Ensure space after # in headers
-            if line.startswith("#"):
-                match = re.match(r'^(#+)(\S.*)', line)
-                if match:
-                    hashes, content = match.groups()
-                    line = f"{hashes} {content}"
-            
-            formatted_lines.append(line)
-        
-        return "\n".join(formatted_lines)
     
     # ========================================================================
     # HELPER METHODS
