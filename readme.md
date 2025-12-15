@@ -84,7 +84,7 @@ Built for educators and course developers, it eliminates manual assignment creat
 
 ## Architecture
 
-![Project Architecture](static/nbgrader_notebook_architecture.jpg)
+![Project Architecture](static/nbgrader_notebook_architecture.png)
 
 ## Available Agents / Tools
 
