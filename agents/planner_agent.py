@@ -84,7 +84,7 @@ class ToolCatalog:
             category="metadata",
             prerequisites=["notebook structure exists"]
         ),
-        Tool(
+        Tool( 
             name="notebook_validator",
             description="Final validation. Optional but recommended",
             category="validation",
@@ -96,6 +96,12 @@ class ToolCatalog:
             category="output",
             prerequisites=["notebook_data"]
         ),
+        Tool(
+            name="testing_generation",
+            description="Test the solutions and tests generated in a separate environment",
+            category="testing",
+            prerequisites=["notebook_data", "analysis"]
+        )
     ]
     
     @classmethod
@@ -423,18 +429,23 @@ Follow this EXACT decision tree:
        include: test_generator
        optionally include: enhanced_test_planner (before test_generator)
 
-5. CHECK FORMATTING:
+5. TEST TESTS (MANDATORY):
+    Whenever test_generator is included in the plan:
+        MUST include testing_generation immediately after test_generator
+    This is required to validate that generated tests are runnable and correct.
+
+6. CHECK FORMATTING:
    if formatting.recommendation == "format":
        include: format_notebook
 
-6. CHECK METADATA:
+7. CHECK METADATA:
    if metadata.recommendation == "inject":
        include: metadata_planner_injector
 
-7. VALIDATION (optional):
+8. VALIDATION (optional):
    consider: notebook_validator
 
-8. ALWAYS END WITH:
+9. ALWAYS END WITH:
    include: create_notebook
 
 ========================
@@ -442,6 +453,8 @@ CRITICAL RULES:
 ========================
 
 - assignment_assembler ONLY if solution_generator ran
+- testing_generation ONLY if test_generator ran
+- testing_generation MUST be included whenever test_generator is used
 - assignment_assembler MUST come BEFORE test_generator/format_notebook/metadata_planner_injector
 - NEVER generate problems if problems.count > 0
 - If solutions.quality is "complete" or "complete_unmarked", DO NOT include solution_generator
@@ -461,7 +474,7 @@ Example 1 - Complete but unmarked:
 Example 2 - Has placeholders:
 {{
   "plan": ["solution_generator", "solution_validator", "assignment_assembler", 
-           "test_generator", "format_notebook", "metadata_planner_injector", "create_notebook"],
+           "test_generator", "testing_generation", "format_notebook", "metadata_planner_injector", "create_notebook"],
   "reasoning": "Solutions are placeholders. Need generation, assembly, tests, formatting, metadata."
 }}
 
@@ -469,8 +482,14 @@ Example 3 - No problems:
 {{
   "plan": ["analyze_learning_notebook", "assignment_plan_generation", "generate_problems",
            "solution_generator", "solution_validator", "assignment_assembler",
-           "test_generator", "metadata_planner_injector", "create_notebook"],
+           "test_generator", "testing_generation", "metadata_planner_injector", "create_notebook"],
   "reasoning": "No problems exist. Need full generation pipeline."
+}}
+
+Example 4 - Needs new tests:
+{{
+  "plan": ["test_generator", "testing_generation", "format_notebook", "metadata_planner_injector", "create_notebook"],
+  "reasoning": "Tests need generation. After test_generator, run testing_generation to verify the generated tests actually work."
 }}
 
 ========================

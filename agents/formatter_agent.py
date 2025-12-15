@@ -1,6 +1,6 @@
 """
-Formatter Agent - Fixed version
-Handles existing markers correctly and avoids duplication
+Formatter Agent - Final Fixed Version
+Simple, robust approach: Remove ALL markers, then add exactly ONE pair
 """
 
 import re
@@ -24,7 +24,7 @@ class FormattingRule:
 class FormatterAgent:
     """
     Formats notebook cells for nbgrader compatibility
-    Fixed to handle existing markers correctly
+    Guarantees exactly ONE pair of markers per cell
     """
     
     def __init__(self):
@@ -169,7 +169,7 @@ class FormatterAgent:
     ) -> str:
         """Format code cell content"""
         
-        # 1. Clean code (remove extra whitespace, standardize)
+        # 1. Clean code
         if rule.clean_code:
             source = self._clean_code(source)
             stats["code_cleaned"] += 1
@@ -223,130 +223,304 @@ class FormatterAgent:
     
     def _fix_solution_markers(self, source: str, stats: Dict[str, int]) -> str:
         """
-        Fix solution markers - handle all cases:
-        1. No markers → add them
-        2. Only BEGIN → add END
-        3. Only END → add BEGIN
-        4. Both present but misplaced → fix them
-        5. Typos (BEGIN SOLUTIO) → fix them
+        STRATEGY: Fix markers IN PLACE (preserve positions)
+        1. Replace incomplete/typo markers with correct ones at same position
+        2. Only add missing markers if they don't exist
         """
         
-        # Flexible patterns to catch typos
-        begin_pattern = r'###\s*BEGIN\s+SOLUT\w*'  # Catches SOLUTION, SOLUTIO, etc.
-        end_pattern = r'###\s*END\s+SOLUT\w*'
-        
-        has_begin = bool(re.search(begin_pattern, source, re.IGNORECASE))
-        has_end = bool(re.search(end_pattern, source, re.IGNORECASE))
-        
-        # Case 1: Both markers present and correct
-        if has_begin and has_end:
-            # Check if they're properly placed (not nested or duplicated)
-            begin_count = len(re.findall(begin_pattern, source, re.IGNORECASE))
-            end_count = len(re.findall(end_pattern, source, re.IGNORECASE))
-            
-            if begin_count == 1 and end_count == 1:
-                # Fix any typos in marker names
-                source = re.sub(begin_pattern, '### BEGIN SOLUTION', source, flags=re.IGNORECASE)
-                source = re.sub(end_pattern, '### END SOLUTION', source, flags=re.IGNORECASE)
-                print("   ✓ Solution markers already present and correct")
-                return source
-            else:
-                # Multiple markers - remove all and re-add correctly
-                print(f"   ⚠️  Found {begin_count} BEGIN and {end_count} END markers, fixing...")
-                source = re.sub(begin_pattern, '', source, flags=re.IGNORECASE)
-                source = re.sub(end_pattern, '', source, flags=re.IGNORECASE)
-                has_begin = False
-                has_end = False
-                stats["solution_markers_fixed"] += 1
-        
-        # Case 2: Only BEGIN, missing END
-        if has_begin and not has_end:
-            print("   → Missing END SOLUTION, adding...")
-            # Add END at the end of the code
-            source = source.rstrip() + "\n### END SOLUTION\n"
-            stats["solution_markers_added"] += 1
-            return source
-        
-        # Case 3: Only END, missing BEGIN  
-        if has_end and not has_begin:
-            print("   → Missing BEGIN SOLUTION, adding...")
-            # Find where to insert BEGIN (after function def or at start)
-            lines = source.split("\n")
-            insert_pos = 0
-            
-            for i, line in enumerate(lines):
-                if re.match(r'^\s*(def|class)\s+', line):
-                    insert_pos = i + 1
-                    break
-            
-            if insert_pos > 0:
-                lines.insert(insert_pos, "### BEGIN SOLUTION")
-                source = "\n".join(lines)
-            else:
-                source = "### BEGIN SOLUTION\n" + source
-            
-            stats["solution_markers_added"] += 1
-            return source
-        
-        # Case 4: No markers at all - add both
-        print("   → Adding BEGIN/END SOLUTION markers...")
         lines = source.split("\n")
         
-        # Find function/class definition
-        def_line_idx = None
+        # STEP 1: Fix incomplete markers IN PLACE
+        begin_marker_idx = None
+        end_marker_idx = None
+        fixed_count = 0
+        
         for i, line in enumerate(lines):
-            # Skip task markers
-            if '###' in line and 'Task' in line:
+            if self._is_solution_marker(line):
+                line_upper = line.upper().strip()
+                
+                # Check if it's a BEGIN marker
+                if 'BEGIN' in line_upper:
+                    if begin_marker_idx is None:
+                        # First BEGIN marker - fix it in place
+                        lines[i] = "### BEGIN SOLUTION"
+                        begin_marker_idx = i
+                        print(f"   ✓ Fixed BEGIN marker at line {i + 1}: {line.strip()} → ### BEGIN SOLUTION")
+                        fixed_count += 1
+                    else:
+                        # Duplicate BEGIN marker - remove it
+                        lines[i] = ""
+                        print(f"   → Removed duplicate BEGIN at line {i + 1}")
+                        fixed_count += 1
+                
+                # Check if it's an END marker
+                elif 'END' in line_upper:
+                    if end_marker_idx is None:
+                        # First END marker - fix it in place
+                        lines[i] = "### END SOLUTION"
+                        end_marker_idx = i
+                        print(f"   ✓ Fixed END marker at line {i + 1}: {line.strip()} → ### END SOLUTION")
+                        fixed_count += 1
+                    else:
+                        # Duplicate END marker - remove it
+                        lines[i] = ""
+                        print(f"   → Removed duplicate END at line {i + 1}")
+                        fixed_count += 1
+        
+        if fixed_count > 0:
+            stats["solution_markers_fixed"] += 1
+        
+        # Remove empty lines that were duplicates
+        lines = [line for line in lines if line != ""]
+        
+        # STEP 2: Add missing markers ONLY if they don't exist
+        if begin_marker_idx is None:
+            # No BEGIN marker found - add one
+            insert_idx = self._find_solution_begin_position(lines)
+            lines.insert(insert_idx, "### BEGIN SOLUTION")
+            print(f"   ✓ Added missing BEGIN SOLUTION at line {insert_idx + 1}")
+            stats["solution_markers_added"] += 1
+        
+        if end_marker_idx is None:
+            # No END marker found - add one
+            insert_idx = self._find_solution_end_position(lines)
+            lines.insert(insert_idx, "### END SOLUTION")
+            print(f"   ✓ Added missing END SOLUTION at line {insert_idx + 1}")
+            if begin_marker_idx is None:
+                stats["solution_markers_added"] += 1
+        
+        return "\n".join(lines) + "\n"
+    
+    def _add_test_markers(self, source: str, stats: Dict[str, int]) -> str:
+        """
+        STRATEGY: Fix markers IN PLACE (preserve positions)
+        1. Replace incomplete/typo markers with correct ones at same position
+        2. Only add missing markers if they don't exist
+        """
+        
+        lines = source.split("\n")
+        
+        # STEP 1: Fix incomplete markers IN PLACE
+        begin_marker_idx = None
+        end_marker_idx = None
+        fixed_count = 0
+        
+        for i, line in enumerate(lines):
+            if self._is_test_marker(line):
+                line_upper = line.upper().strip()
+                
+                # Check if it's a BEGIN marker
+                if 'BEGIN' in line_upper:
+                    if begin_marker_idx is None:
+                        # First BEGIN marker - fix it in place
+                        lines[i] = "### BEGIN HIDDEN TESTS"
+                        begin_marker_idx = i
+                        print(f"   ✓ Fixed BEGIN test marker at line {i + 1}: {line.strip()} → ### BEGIN HIDDEN TESTS")
+                        fixed_count += 1
+                    else:
+                        # Duplicate BEGIN marker - remove it
+                        lines[i] = ""
+                        print(f"   → Removed duplicate BEGIN test marker at line {i + 1}")
+                        fixed_count += 1
+                
+                # Check if it's an END marker
+                elif 'END' in line_upper:
+                    if end_marker_idx is None:
+                        # First END marker - fix it in place
+                        lines[i] = "### END HIDDEN TESTS"
+                        end_marker_idx = i
+                        print(f"   ✓ Fixed END test marker at line {i + 1}: {line.strip()} → ### END HIDDEN TESTS")
+                        fixed_count += 1
+                    else:
+                        # Duplicate END marker - remove it
+                        lines[i] = ""
+                        print(f"   → Removed duplicate END test marker at line {i + 1}")
+                        fixed_count += 1
+        
+        # Remove empty lines that were duplicates
+        lines = [line for line in lines if line != ""]
+        
+        # STEP 2: Add missing markers ONLY if they don't exist
+        if begin_marker_idx is None:
+            # No BEGIN marker found - add one
+            insert_idx = self._find_test_begin_position(lines)
+            lines.insert(insert_idx, "### BEGIN HIDDEN TESTS")
+            print(f"   ✓ Added missing BEGIN HIDDEN TESTS at line {insert_idx + 1}")
+            stats["test_markers_added"] += 1
+        
+        if end_marker_idx is None:
+            # No END marker found - add one
+            insert_idx = self._find_test_end_position(lines)
+            lines.insert(insert_idx, "### END HIDDEN TESTS")
+            print(f"   ✓ Added missing END HIDDEN TESTS at line {insert_idx + 1}")
+            if begin_marker_idx is None:
+                stats["test_markers_added"] += 1
+        
+        return "\n".join(lines) + "\n"
+    
+    # ========================================================================
+    # MARKER DETECTION
+    # ========================================================================
+    
+    def _is_solution_marker(self, line: str) -> bool:
+        """Check if line is ANY type of solution marker (complete or incomplete)"""
+        line_upper = line.upper().strip()
+        
+        if '###' not in line:
+            return False
+        
+        # Check for BEGIN variants
+        if 'BEGIN' in line_upper:
+            # Check for any solution-related word
+            solution_words = ['SOL', 'SOLU', 'SOLUTION', 'OLUTION', 'SUTION']
+            if any(word in line_upper for word in solution_words):
+                return True
+        
+        # Check for END variants
+        if 'END' in line_upper:
+            # Check for any solution-related word
+            solution_words = ['SOL', 'SOLU', 'SOLUTION', 'OLUTION', 'SUTION']
+            if any(word in line_upper for word in solution_words):
+                return True
+        
+        return False
+    
+    def _is_test_marker(self, line: str) -> bool:
+        """Check if line is ANY type of test marker (complete or incomplete)"""
+        line_upper = line.upper().strip()
+        
+        if '###' not in line:
+            return False
+        
+        # Check for BEGIN HIDDEN TESTS variants
+        if 'BEGIN' in line_upper:
+            test_words = ['HID', 'HIDDEN', 'TEST', 'TES', 'HIEN']
+            if any(word in line_upper for word in test_words):
+                return True
+        
+        # Check for END HIDDEN TESTS variants
+        if 'END' in line_upper:
+            test_words = ['HID', 'HIDDEN', 'TEST', 'TES', 'STS', 'HIEN']
+            if any(word in line_upper for word in test_words):
+                return True
+        
+        return False
+    
+    # ========================================================================
+    # MARKER POSITION FINDING
+    # ========================================================================
+    
+    def _find_solution_begin_position(self, lines: List[str]) -> int:
+        """
+        Find where to insert ### BEGIN SOLUTION
+        Priority:
+        1. After variable assignment (var = None)
+        2. After function/class definition
+        3. After task marker
+        4. At first non-comment line
+        """
+        
+        # Look for variable = None pattern
+        for i, line in enumerate(lines):
+            if self._is_task_marker(line):
+                continue
+            if re.match(r'^\s*\w+\s*=\s*None\s*$', line):
+                print(f"   → Found variable assignment at line {i + 1}")
+                return i + 1
+        
+        # Look for function/class definition
+        for i, line in enumerate(lines):
+            if self._is_task_marker(line):
                 continue
             if re.match(r'^\s*(def|class)\s+', line):
-                def_line_idx = i
-                break
+                print(f"   → Found function/class at line {i + 1}")
+                return i + 1
         
-        if def_line_idx is not None:
-            # Insert markers around function body
-            before = lines[:def_line_idx + 1]
-            after = lines[def_line_idx + 1:]
-            
-            # Remove trailing empty lines
-            while after and not after[-1].strip():
-                after.pop()
-            
-            result = before + ["### BEGIN SOLUTION"] + after + ["### END SOLUTION"]
-            source = "\n".join(result) + "\n"
-        else:
-            # No function found - check if there's actual code vs just variable assignment
-            has_code = any(
-                line.strip() and 
-                not line.strip().startswith('#') and 
-                not line.strip().startswith('###') and
-                '=' in line or 'def ' in line or 'class ' in line or 'import ' in line
-                for line in lines
-            )
-            
-            if has_code:
-                # Find first non-comment, non-empty line
-                first_code_idx = 0
-                for i, line in enumerate(lines):
-                    if line.strip() and not line.strip().startswith('#') and not line.strip().startswith('###'):
-                        first_code_idx = i
-                        break
-                
-                # Insert BEGIN before first real code line
-                before = lines[:first_code_idx]
-                after = lines[first_code_idx:]
-                
-                # Remove trailing empty lines
-                while after and not after[-1].strip():
-                    after.pop()
-                
-                result = before + ["### BEGIN SOLUTION"] + after + ["### END SOLUTION"]
-                source = "\n".join(result) + "\n"
-            else:
-                # Just wrap everything
-                source = f"### BEGIN SOLUTION\n{source.rstrip()}\n### END SOLUTION\n"
+        # Look for position after task marker
+        for i, line in enumerate(lines):
+            if self._is_task_marker(line):
+                # Insert after task marker
+                print(f"   → Found task marker at line {i + 1}")
+                return i + 1
         
-        stats["solution_markers_added"] += 1
-        return source
+        # Find first non-comment, non-blank line
+        for i, line in enumerate(lines):
+            if line.strip() and not line.strip().startswith('#'):
+                print(f"   → Inserting at first code line {i + 1}")
+                return i
+        
+        return 0
+    
+    def _find_solution_end_position(self, lines: List[str]) -> int:
+        """
+        Find where to insert ### END SOLUTION
+        Position: At the end of solution code (before trailing blanks)
+        """
+        
+        end_idx = len(lines)
+        
+        # Skip trailing blank lines
+        while end_idx > 0 and not lines[end_idx - 1].strip():
+            end_idx -= 1
+        
+        print(f"   → Will insert END at line {end_idx + 1}")
+        return end_idx
+    
+    def _find_test_begin_position(self, lines: List[str]) -> int:
+        """
+        Find where to insert ### BEGIN HIDDEN TESTS
+        Position: Before first assertion (or at start if no assertions)
+        """
+        
+        # Find first assertion
+        for i, line in enumerate(lines):
+            if re.match(r'^\s*assert\s+', line):
+                # Check if this is the first or second assertion
+                # For first assertion, we might want to keep it visible
+                # Count assertions before this
+                assertions_before = sum(1 for j in range(i) if re.match(r'^\s*assert\s+', lines[j]))
+                
+                if assertions_before == 0:
+                    # This is first assertion - check if there are more
+                    assertions_after = sum(1 for j in range(i + 1, len(lines)) if re.match(r'^\s*assert\s+', lines[j]))
+                    
+                    if assertions_after > 0:
+                        # Keep first assertion visible, start hidden at second
+                        for j in range(i + 1, len(lines)):
+                            if re.match(r'^\s*assert\s+', lines[j]):
+                                print(f"   → First assertion visible, starting hidden at line {j + 1}")
+                                return j
+                    else:
+                        # Only one assertion, wrap it
+                        print(f"   → Single assertion, wrapping at line {i + 1}")
+                        return i
+        
+        # No assertions found, start at beginning
+        print(f"   → No assertions, wrapping all content")
+        return 0
+    
+    def _find_test_end_position(self, lines: List[str]) -> int:
+        """
+        Find where to insert ### END HIDDEN TESTS
+        Position: At the end (before trailing blanks)
+        """
+        
+        end_idx = len(lines)
+        
+        # Skip trailing blank lines
+        while end_idx > 0 and not lines[end_idx - 1].strip():
+            end_idx -= 1
+        
+        print(f"   → Will insert END HIDDEN TESTS at line {end_idx + 1}")
+        return end_idx
+    
+    def _is_task_marker(self, line: str) -> bool:
+        """Check if line is a task marker"""
+        return bool(re.match(r'^\s*###.*(Task|Ex-)', line))
+    
+    # ========================================================================
+    # PLACEHOLDER METHODS
+    # ========================================================================
     
     def _add_placeholders(self, source: str, stats: Dict[str, int]) -> str:
         """Add placeholders (YOUR CODE HERE, NotImplementedError)"""
@@ -397,45 +571,6 @@ class FormatterAgent:
             print("   ✓ Added placeholder")
         
         return source
-    
-    def _add_test_markers(self, source: str, stats: Dict[str, int]) -> str:
-        """Add BEGIN HIDDEN TESTS / END HIDDEN TESTS markers if missing"""
-        
-        # Check if markers already exist
-        if "### BEGIN HIDDEN TESTS" in source:
-            print("   ✓ Test markers already present")
-            return source
-        
-        # Split tests into visible and hidden
-        lines = source.split("\n")
-        
-        # Find assertions
-        assert_indices = [
-            i for i, line in enumerate(lines) 
-            if re.match(r'^\s*assert\s+', line)
-        ]
-        
-        if len(assert_indices) < 2:
-            # Not enough tests to split, mark all as hidden
-            wrapped = f"### BEGIN HIDDEN TESTS\n{source.rstrip()}\n### END HIDDEN TESTS\n"
-            stats["test_markers_added"] += 1
-            print("   ✓ Added test markers (all hidden)")
-            return wrapped
-        
-        # Keep first assertion visible, rest hidden
-        split_idx = assert_indices[1]
-        
-        visible_lines = lines[:split_idx]
-        hidden_lines = lines[split_idx:]
-        
-        visible = "\n".join(visible_lines)
-        hidden = "\n".join(hidden_lines)
-        
-        formatted = f"{visible}\n### BEGIN HIDDEN TESTS\n{hidden}\n### END HIDDEN TESTS\n"
-        stats["test_markers_added"] += 1
-        print("   ✓ Added test markers (split visible/hidden)")
-        
-        return formatted
     
     # ========================================================================
     # HELPER METHODS

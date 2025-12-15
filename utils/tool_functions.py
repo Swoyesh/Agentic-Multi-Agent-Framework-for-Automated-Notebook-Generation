@@ -15,6 +15,7 @@ from agents.metadata_planner import MetadataPlanner
 from agents.validator_agent import ValidatorAgent
 from core.metadata_injector import MetadataInjector
 from core.notebook_writer import NotebookWriter
+from utils.solution_test_runner import generated_code_tester, format_test_report
 
 
 def parse_notebook(input_path: str) -> Dict[str, Any]:
@@ -175,3 +176,9 @@ def create_notebook(final_notebook: Dict[str, Any], output_path: str, backup: bo
     output_file = writer.write(final_notebook, output_path, backup=backup)
     print(f"💾 Notebook saved: {output_file}")
     return output_file
+
+def testing_generation(notebook_data: Dict[str, Any], analysis: Dict[str, Any]) -> Dict[str, Any]:
+    """Test generated solution and test"""
+    test_result = generated_code_tester(notebook_data, analysis)
+    print(format_test_report(test_result))
+    return test_result

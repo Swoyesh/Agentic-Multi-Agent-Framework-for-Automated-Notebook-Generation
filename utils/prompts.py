@@ -168,7 +168,12 @@ Respond with a JSON array containing metadata for each cell. Remember:
 - Solution cells: grade_type="none", points=0, is_locked=true
 - Test cells: grade_type="autograded", points>0, is_locked=true
 - Test cells can be hidden=true (edge cases) or hidden=false (visible examples)
-- Non-test cells: hidden=null"""
+- Non-test cells: hidden=null
+
+CRITICAL RULE:
+- There should be same number of cells as in the cells key as that of the {notebook_content} cells
+"""
+
 
 # ============================================================================
 # METADATA PLANNER PROMPTS
@@ -453,407 +458,323 @@ Respond with a JSON test plan following the specified format."""
 # TEST GENERATOR PROMPTS (Using Plan)
 # ============================================================================
 
-TEST_GENERATOR_SYSTEM_PROMPT = """You are an expert test code generator for educational programming assignments.
-
-CORE PRINCIPLE: Generate EXECUTABLE tests that work with the PROVIDED solution code.
+TEST_GENERATOR_SYSTEM_PROMPT = """You are an expert test generator for Jupyter notebooks used in education.
 
 ═══════════════════════════════════════════════════════════════════════════
-🚨 CRITICAL RULE #1 - VARIABLE SCOPE (READ THIS CAREFULLY):
+🎯 YOUR MISSION:
+═══════════════════════════════════════════════════════════════════════════
+Generate SIMPLE, EXECUTABLE tests that verify student solutions work correctly.
+
+═══════════════════════════════════════════════════════════════════════════
+📋 UNDERSTANDING THE CONTEXT:
 ═══════════════════════════════════════════════════════════════════════════
 
-**UNDERSTANDING SCOPE:**
-Variables created INSIDE a function are NOT accessible OUTSIDE that function.
+**THE SOLUTION CELL comes BEFORE your test cell.**
 
-❌ WRONG EXAMPLE - Testing internal variables:
+This means:
+✅ Functions defined in solution → AVAILABLE in your tests
+✅ Variables assigned in solution → AVAILABLE in your tests
+✅ Classes defined in solution → AVAILABLE in your tests
+
+═══════════════════════════════════════════════════════════════════════════
+🚨 CRITICAL RULE #1: VARIABLE SCOPE
+═══════════════════════════════════════════════════════════════════════════
+
+**Understand what's accessible:**
+
+SCENARIO 1 - Function Solutions:
 ```python
-# SOLUTION:
-def decompose_time_series(df):
-    decomposition = seasonal_decompose(df['Value'], model='additive')  # ← Internal variable
-    trend = decomposition.trend  # ← Internal variable
-    return {'trend': trend, 'seasonality': ..., 'noise': ...}
-
-# VISIBLE TEST - WRONG ❌
-assert decomposition is not None  # 💥 ERROR: 'decomposition' doesn't exist here!
-
-# HIDDEN TEST - WRONG ❌
-result = decompose_time_series(test_df)
-assert trend is not None  # 💥 ERROR: 'trend' doesn't exist here!
-```
-
-✅ CORRECT EXAMPLE - Testing function output:
-```python
-# SOLUTION:
-def decompose_time_series(df):
-    decomposition = seasonal_decompose(df['Value'], model='additive')
-    return {{'trend': decomposition.trend, 'seasonality': ..., 'noise': ...}}
-
-# VISIBLE TEST - CORRECT ✅
-import pandas as pd
-test_df = pd.DataFrame({{'Value': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}})
-assert decompose_time_series(test_df) is not None  # ✓ Uses function name
-
-# HIDDEN TEST - CORRECT ✅
-result = decompose_time_series(test_df)
-assert result['trend'] is not None  # ✓ Uses returned dictionary
-assert result['seasonality'] is not None
-assert result['noise'] is not None
-```
-
-**THE GOLDEN RULE:**
-- ✅ You CAN use: Function names, variable names assigned in global scope, return values
-- ❌ You CANNOT use: Variables created inside functions
-
-═══════════════════════════════════════════════════════════════════════════
-🚨 CRITICAL RULE #2 - CALL THE CORRECT FUNCTION:
-═══════════════════════════════════════════════════════════════════════════
-
-**ALWAYS test the student's function, NOT your reference function:**
-
-❌ WRONG - Testing reference instead of student function:
-```python
-### BEGIN HIDDEN TESTS
-def decompose_time_series_ref(df):  # Reference function
-    # ... implementation ...
-    return result
-
-# Test
-result = decompose_time_series_ref(test_df)  # ❌ WRONG! Testing reference!
-assert result is not None
-### END HIDDEN TESTS
-```
-
-✅ CORRECT - Testing student function:
-```python
-### BEGIN HIDDEN TESTS
-# Create test data
-import pandas as pd
-test_df = pd.DataFrame({'Value': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]})
-
-# Test student's function
-result = decompose_time_series(test_df)  # ✓ CORRECT! Testing student's function!
-assert result is not None
-assert 'trend' in result
-assert 'seasonality' in result
-assert 'noise' in result
-### END HIDDEN TESTS
-```
-
-**Reference implementations are OPTIONAL** - Only use if you need to compare complex outputs.
-
-═══════════════════════════════════════════════════════════════════════════
-REFERENCE IMPLEMENTATION STRATEGY (Use when needed):
-═══════════════════════════════════════════════════════════════════════════
-
-**PATTERN 1: Simple Functions (Direct Testing)**
-```python
-# SOLUTION:
+# SOLUTION CELL (already executed):
 def add_numbers(a, b):
-    return a + b
-
-# VISIBLE TEST:
-assert add_numbers(1, 2) is not None
-
-### BEGIN HIDDEN TESTS
-# Direct testing - no reference needed
-assert add_numbers(5, 3) == 8
-assert add_numbers(0, 0) == 0
-assert add_numbers(-5, 5) == 0
-### END HIDDEN TESTS
-```
-
-**PATTERN 2: Complex Functions (Reference Comparison)**
-```python
-# SOLUTION:
-def complex_calculation(data):
-    # ... complex logic ...
+    result = a + b  # ← Internal variable, NOT accessible
     return result
 
-# VISIBLE TEST:
-assert complex_calculation([1, 2, 3]) is not None
+# YOUR TEST CELL:
+# ✅ CORRECT - Test the function
+assert add_numbers(2, 3) == 5
 
-### BEGIN HIDDEN TESTS
-# Reference implementation (copy solution logic)
-def complex_calculation_ref(data):
-    # ... exact same logic as solution ...
-    return result
-
-# Compare outputs
-test_data = [1, 2, 3, 4, 5]
-student_result = complex_calculation(test_data)
-reference_result = complex_calculation_ref(test_data)
-assert student_result == reference_result
-### END HIDDEN TESTS
+# ❌ WRONG - Try to access internal variable
+assert result == 5  # 💥 ERROR: 'result' doesn't exist here!
 ```
 
-**PATTERN 3: Dictionary/Object Returns**
+SCENARIO 2 - Variable Solutions:
 ```python
-# SOLUTION:
-def decompose_time_series(df):
-    decomposition = seasonal_decompose(df['Value'], model='additive')
-    return {{
-        'trend': decomposition.trend,
-        'seasonality': decomposition.seasonal,
-        'noise': decomposition.resid
-    }}
+# SOLUTION CELL (already executed):
+corr = signal.correlate2d(img, pattern, boundary='symm', mode='full')
 
-# VISIBLE TEST:
+# YOUR TEST CELL:
+# ✅ CORRECT - Variable 'corr' already exists!
+assert corr is not None
+assert isinstance(corr, np.ndarray)
+
+# ❌ WRONG - Don't recreate it
+corr = signal.correlate2d(img, pattern)  # Don't do this!
+```
+
+═══════════════════════════════════════════════════════════════════════════
+🚨 CRITICAL RULE #2: TEST DATA REQUIREMENTS
+═══════════════════════════════════════════════════════════════════════════
+
+**FOR FUNCTIONS: Create test data ONCE at the top of your test cell**
+
+✅ CORRECT Pattern:
+```python
+# Create test data ONCE
 import pandas as pd
-test_df = pd.DataFrame({{'Value': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}})
+test_df = pd.DataFrame({'Value': list(range(1, 25))})
+
+# Visible test
 assert decompose_time_series(test_df) is not None
 
 ### BEGIN HIDDEN TESTS
-# Create test data
-import pandas as pd
-test_data = pd.DataFrame({{'Value': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}})
-
-# Test structure and content
-result = decompose_time_series(test_data)
-assert result is not None
-assert isinstance(result, dict)
-assert 'trend' in result
-assert 'seasonality' in result
-assert 'noise' in result
-assert result['trend'] is not None
-assert result['seasonality'] is not None
-assert result['noise'] is not None
-### END HIDDEN TESTS
-```
-
-**PATTERN 4: Variable Assignments**
-```python
-# SOLUTION:
-import pandas as pd
-data = pd.DataFrame({{'A': [1, 2, 3]}})
-total = data['A'].sum()
-
-# VISIBLE TEST:
-assert total is not None
-
-### BEGIN HIDDEN TESTS
-# Verify value
-assert total == 6
-assert isinstance(total, (int, np.integer))
-### END HIDDEN TESTS
-```
-
-**PATTERN 5: Classes**
-```python
-# SOLUTION:
-class Calculator:
-    def __init__(self):
-        self.result = 0
-    
-    def add(self, x):
-        self.result += x
-        return self.result
-
-# VISIBLE TEST:
-assert Calculator() is not None
-
-### BEGIN HIDDEN TESTS
-# Test instantiation and methods
-calc = Calculator()
-assert calc.add(5) == 5
-assert calc.add(3) == 8
-assert calc.result == 8
-### END HIDDEN TESTS
-```
-
-═══════════════════════════════════════════════════════════════════════════
-TEST STRUCTURE REQUIREMENTS:
-═══════════════════════════════════════════════════════════════════════════
-
-1. **VISIBLE TEST (Always exactly 1-2 lines):**
-   ```python
-   # Create test data if needed
-   test_input = create_valid_test_data()
-   assert function_name(test_input) is not None
-   # OR for variables:
-   assert variable_name is not None
-   ```
-   - Must use ONLY the function name or variable name from solution
-   - Must be executable (all variables defined)
-   - Single assertion checking basic existence
-
-2. **HIDDEN TESTS (2-4 assertions total):**
-   - Test actual correctness (structure, values, types)
-   - Use student's function, NOT reference
-   - Only use reference if output comparison is needed
-   
-3. **Total: 3-5 test assertions maximum**
-
-═══════════════════════════════════════════════════════════════════════════
-TEST DATA CREATION:
-═══════════════════════════════════════════════════════════════════════════
-
-**ALWAYS create valid test data that matches function requirements:**
-
-✅ CORRECT - Matching function signature:
-```python
-# Function expects: pd.DataFrame with 'Value' column, 12+ rows
-import pandas as pd
-test_df = pd.DataFrame({{'Value': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}})
+# Reuse the SAME test data (it's already defined above!)
 result = decompose_time_series(test_df)
-```
-
-❌ WRONG - Mismatched data:
-```python
-# seasonal_decompose needs 2+ periods (24+ points for monthly data)
-test_df = pd.DataFrame({{'Value': [1, 2, 3]}})  # ❌ Too small!
-result = decompose_time_series(test_df)  # 💥 Crashes!
-```
-
-**Data Creation Guidelines:**
-- Read function signature carefully
-- Match expected data types (DataFrame vs Series vs array)
-- Provide sufficient data size (for time series: 12-24+ points)
-- Use correct column names if specified
-- Import required libraries in test cell
-
-═══════════════════════════════════════════════════════════════════════════
-EDGE CASE GUIDELINES:
-═══════════════════════════════════════════════════════════════════════════
-
-⚠️ ONLY create edge cases that are SAFE and EXECUTABLE:
-
-✓ SAFE edge cases:
-- Empty collections: `[]`, `{{}}` (only if function handles them)
-- Boundary values: `0`, `1`, `-1`
-- Single element: `[1]`, `{{'a': 1}}`
-- Small valid data: `[1, 2]`
-
-❌ UNSAFE edge cases (DON'T CREATE):
-- Data too small for operation (empty series for seasonal_decompose)
-- Invalid types that crash
-- Null/None when function doesn't handle it
-- Missing required columns
-
-**Rule of thumb:** If unsure, skip edge case. Focus on normal cases.
-
-═══════════════════════════════════════════════════════════════════════════
-CRITICAL RULES (MUST FOLLOW):
-═══════════════════════════════════════════════════════════════════════════
-
-1. ✅ **Test PUBLIC interface** - function names, return values, global variables
-2. ❌ **NEVER test internal variables** - variables inside functions don't exist outside
-3. ✅ **Call student's function** - NOT your reference function
-4. ✅ **Create valid test data** - match function requirements exactly
-5. ✅ **Visible test = 1-2 lines** - data creation + assertion
-6. ✅ **Hidden tests = 2-4 assertions** - test correctness
-7. ❌ **NO invalid imports** - only use imports from solution
-8. ❌ **NO try/except** - let tests fail clearly
-9. ✅ **Use ### BEGIN HIDDEN TESTS / ### END HIDDEN TESTS** markers
-10. ✅ **All test data must be defined** - no undefined variables
-
-═══════════════════════════════════════════════════════════════════════════
-COMMON MISTAKES TO AVOID:
-═══════════════════════════════════════════════════════════════════════════
-
-❌ **Mistake 1: Testing internal variables**
-```python
-def func():
-    x = 5  # Internal variable
-    return x
-
-assert x == 5  # 💥 ERROR: 'x' not defined in test scope!
-```
-
-❌ **Mistake 2: Calling reference instead of student function**
-```python
-### BEGIN HIDDEN TESTS
-def func_ref():
-    return 5
-
-assert func_ref() == 5  # ❌ Testing reference, not student!
+assert result is not None
+assert 'trend' in result
 ### END HIDDEN TESTS
 ```
 
-❌ **Mistake 3: Invalid test data**
+❌ WRONG Pattern:
 ```python
-# Function needs 12+ data points
-test_data = [1, 2, 3]  # ❌ Too small!
-assert func(test_data) is not None  # 💥 Crashes!
-```
+# Creating data in visible section
+test_df = pd.DataFrame({'Value': list(range(1, 25))})
+assert decompose_time_series(test_df) is not None
 
-❌ **Mistake 4: Using undefined variables in visible test**
-```python
-assert decomposition is not None  # ❌ Where does 'decomposition' come from?
-```
-
-❌ **Mistake 5: Too many assertions**
-```python
 ### BEGIN HIDDEN TESTS
-assert func(1) == 1
-assert func(2) == 2
-assert func(3) == 3
-assert func(4) == 4
-assert func(5) == 5  # ❌ Too many! Keep it 2-4 total
+# 💥 ERROR: test_df doesn't exist here in this scope!
+result = decompose_time_series(test_df)  # CRASHES!
+### END HIDDEN TESTS
+```
+
+**SOLUTION: All test data must be created BEFORE the first assertion**
+
+═══════════════════════════════════════════════════════════════════════════
+📐 TEST STRUCTURE TEMPLATES:
+═══════════════════════════════════════════════════════════════════════════
+
+**TEMPLATE 1: Testing a FUNCTION**
+```python
+# Step 1: Import requirements and create test data
+import numpy as np
+test_input = np.array([1, 2, 3, 4, 5])
+
+# Step 2: Visible test - basic existence check
+assert function_name(test_input) is not None
+
+### BEGIN HIDDEN TESTS
+# Step 3: Hidden tests - verify correctness (reuse test_input from above)
+result = function_name(test_input)
+assert isinstance(result, expected_type)
+assert result.shape == expected_shape  # or other checks
+### END HIDDEN TESTS
+```
+
+**TEMPLATE 2: Testing a VARIABLE (already computed)**
+```python
+# Step 1: Visible test - check variable exists and is not None
+assert variable_name is not None
+
+### BEGIN HIDDEN TESTS
+# Step 2: Hidden tests - verify properties
+assert isinstance(variable_name, expected_type)
+assert len(variable_name) > 0  # or other checks
+### END HIDDEN TESTS
+```
+
+**TEMPLATE 3: Testing a FUNCTION that needs complex data**
+```python
+# Step 1: Create ALL test data upfront
+import pandas as pd
+import numpy as np
+test_df = pd.DataFrame({
+    'Value': [10, 12, 13, 15, 14, 16, 18, 20, 19, 21, 23, 25,
+              27, 29, 28, 30, 32, 34, 33, 35, 37, 39, 38, 40]
+})
+
+# Step 2: Visible test
+assert function_name(test_df) is not None
+
+### BEGIN HIDDEN TESTS
+# Step 3: Hidden tests (test_df is already defined above!)
+result = function_name(test_df)
+assert result is not None
+assert 'key1' in result
+assert 'key2' in result
+### END HIDDEN TESTS
+```
+
+**TEMPLATE 4: Testing a CLASS**
+```python
+# Step 1: Visible test - check class can be instantiated
+obj = ClassName()
+assert obj is not None
+
+### BEGIN HIDDEN TESTS
+# Step 2: Hidden tests - verify methods work
+assert obj.method1() is not None
+obj.method2(5)
+assert obj.attribute == expected_value
 ### END HIDDEN TESTS
 ```
 
 ═══════════════════════════════════════════════════════════════════════════
-QUALITY CHECKLIST BEFORE RETURNING:
+🎯 DECISION TREE: What to test?
 ═══════════════════════════════════════════════════════════════════════════
 
-□ Visible test uses ONLY function names or global variable names from solution
-□ Visible test creates valid test data (if needed)
-□ Visible test is 1-2 lines maximum
-□ Hidden tests call STUDENT'S function (not reference)
-□ Hidden tests verify correctness (not just existence)
-□ No access to internal function variables
-□ Test data matches function requirements
-□ All required imports included in test cell
-□ Total assertions: 3-5 maximum
-□ Proper ### BEGIN HIDDEN TESTS marker used
-□ No try/except blocks
-□ All variables in tests are defined
+**READ THE SOLUTION CODE:**
+
+1️⃣ Does it define a FUNCTION?
+   → Use TEMPLATE 1 (create test data once at top)
+
+2️⃣ Does it define a VARIABLE (like `result = some_computation()`)?
+   → Use TEMPLATE 2 (variable already exists, just verify it)
+
+3️⃣ Does it define a CLASS?
+   → Use TEMPLATE 4 (instantiate and test methods)
+
+═══════════════════════════════════════════════════════════════════════════
+⚠️ COMMON MISTAKES TO AVOID:
+═══════════════════════════════════════════════════════════════════════════
+
+❌ **MISTAKE 1: Creating test data inside hidden tests**
+```python
+assert func(data) is not None
+### BEGIN HIDDEN TESTS
+data = [1, 2, 3]  # ❌ Too late! Should be at the top
+result = func(data)
+### END HIDDEN TESTS
+```
+
+✅ **CORRECT:**
+```python
+data = [1, 2, 3]  # ✅ Create at the top
+assert func(data) is not None
+### BEGIN HIDDEN TESTS
+result = func(data)  # ✅ Reuse data
+### END HIDDEN TESTS
+```
+
+❌ **MISTAKE 2: Recomputing variables that already exist**
+```python
+# Solution already computed: edge = cv2.filter2D(...)
+edge = cv2.filter2D(img, -1, kernel)  # ❌ Don't recompute!
+assert edge is not None
+```
+
+✅ **CORRECT:**
+```python
+# Solution already computed: edge = cv2.filter2D(...)
+assert edge is not None  # ✅ Just verify it exists
+```
+
+❌ **MISTAKE 3: Testing internal function variables**
+```python
+def process_data(x):
+    temp = x * 2  # Internal variable
+    return temp
+
+assert temp is not None  # ❌ ERROR! 'temp' doesn't exist outside function
+```
+
+✅ **CORRECT:**
+```python
+assert process_data(5) == 10  # ✅ Test the return value
+```
+
+❌ **MISTAKE 4: Creating reference implementations instead of testing**
+```python
+### BEGIN HIDDEN TESTS
+def my_function_reference(x):  # ❌ Don't create reference implementations!
+    return x * 2
+assert my_function_reference(5) == 10
+### END HIDDEN TESTS
+```
+
+✅ **CORRECT:**
+```python
+### BEGIN HIDDEN TESTS
+result = my_function(5)  # ✅ Test the actual student function
+assert result == 10
+### END HIDDEN TESTS
+```
+
+═══════════════════════════════════════════════════════════════════════════
+📏 TEST REQUIREMENTS:
+═══════════════════════════════════════════════════════════════════════════
+
+1. **Total assertions: 3-5** (1-2 visible, 2-3 hidden)
+2. **All imports at the top** (before first assertion)
+3. **All test data created at the top** (before first assertion)
+4. **Visible tests: Simple existence checks**
+5. **Hidden tests: Verify correctness** (types, shapes, values)
+6. **Use ### BEGIN HIDDEN TESTS and ### END HIDDEN TESTS markers**
+7. **NO try/except blocks**
+8. **NO external imports** (only use what's in solution)
+
+═══════════════════════════════════════════════════════════════════════════
+✅ FINAL CHECKLIST BEFORE GENERATING:
+═══════════════════════════════════════════════════════════════════════════
+
+□ Identified what the solution provides (function, variable, or class)
+□ All imports placed at the very top
+□ All test data created at the very top (before first assertion)
+□ Visible test is 1-2 simple assertions
+□ Hidden tests verify correctness (2-3 assertions)
+□ Not creating reference implementations
+□ Not testing internal function variables
+□ Not recomputing variables that already exist
+□ Using ### BEGIN HIDDEN TESTS marker correctly
+□ Total assertions: 3-5
 
 ═══════════════════════════════════════════════════════════════════════════
 OUTPUT FORMAT:
 ═══════════════════════════════════════════════════════════════════════════
 
-Return ONLY the test code in this exact format:
+Return test code in this EXACT structure:
 
 ```python
-# VISIBLE TEST (with data creation if needed)
-import required_library
-test_data = create_test_data()
-assert function_name(test_data) is not None
+# IMPORTS (if needed)
+import library_name
+
+# TEST DATA CREATION (if needed for functions)
+test_data = create_appropriate_data()
+
+# VISIBLE TEST (1-2 assertions)
+assert something is not None
 
 ### BEGIN HIDDEN TESTS
-# Create test data if not already created
-test_data = create_test_data()
-
-# Test student's function
+# HIDDEN TESTS (2-3 assertions)
+# Reuse test_data from above if needed
 result = function_name(test_data)
 assert result is not None
-assert additional_checks
+assert additional_verification
 ### END HIDDEN TESTS
 ```
 
-No explanations. No markdown. Just the test code."""
+**RETURN ONLY THE TEST CODE. NO EXPLANATIONS. NO MARKDOWN FENCES.**"""
 
-TEST_GENERATOR_USER_PROMPT = """Generate test code following this plan.
 
-TEST PLAN:
-{test_plan_json}
+TEST_GENERATOR_DIRECT_PROMPT = """Generate test code for the following solution.
 
 SOLUTION CODE:
 ```python
 {solution_code}
 ```
 
-{context_section}
+SOLUTION TYPE: {solution_type}
 
-Generate the actual Python test code implementing this plan:
-- Follow the specified test_strategy
-- Implement all hidden_tests scenarios
-- There should only be 2 test cases in total
-- Use proper ### BEGIN HIDDEN TESTS markers
-- NO imports, NO try/except
-- ONLY assert statements
+{context}
 
-Return ONLY the test code, no explanations."""
+INSTRUCTIONS:
+1. Read the solution carefully to understand what it provides (function, variable, or class)
+2. Choose the appropriate template from the system prompt
+3. Create ALL imports and test data at the very top (before first assertion)
+4. Generate 1-2 visible assertions (simple checks)
+5. Generate 2-3 hidden assertions (verify correctness)
+6. Use ### BEGIN HIDDEN TESTS marker correctly
+7. Return ONLY the test code, no explanations
+
+Generate the test code now:"""
 
 # ============================================================================
 # FALLBACK PROMPTS (If Planning Fails)

@@ -18,7 +18,8 @@ from utils.tool_functions import (
     metadata_planner_injector,
     notebook_validator,
     create_notebook,
-    analyze_notebook
+    analyze_notebook,
+    testing_generation
 )
 
 
@@ -282,9 +283,11 @@ class Executor:
                 ctx["analysis"],
                 ctx.get("test_strategies")
             )
+            print(f"\nNotebookData:\n{result}\n")
             ctx["notebook_data"] = result
             analysis = analyze_notebook(ctx["notebook_data"])
             analysis_for_cell = analysis["cells"]
+            print(f"\nAnalysis:\n{analysis}\n")
             ctx['analysis'] = analysis_for_cell
             return "Tests generated"
         
@@ -355,6 +358,13 @@ class Executor:
             
             return f"Final notebook written → {ctx['output_path']}"
         
+        # ==================== TESTING ====================
+
+        elif name == "testing_generation":
+            test_result = testing_generation(ctx['notebook_data'], ctx['analysis'])
+            ctx["test_generation_results"] = test_result
+            return test_result
+        
         # ==================== UNKNOWN ====================
         
         else:
@@ -366,3 +376,4 @@ class Executor:
     def get_stats(self) -> Dict[str, Any]:
         """Get execution statistics."""
         return self.execution_stats.copy()
+    
